@@ -1,0 +1,17 @@
+#%PAM-1.0
+
+# Passarchy: palavra-passe vazia = aprovar no telemóvel; escrita, segue como sempre.
+auth        [success=done ignore=ignore default=die]  pam_passarchy.so  config=/etc/passarchy-pam modo=sessao prazo=60
+auth        include     system-login
+-auth       optional    pam_gnome_keyring.so
+-auth       optional    pam_kwallet5.so
+
+account     include     system-login
+
+password    include     system-login
+-password   optional    pam_gnome_keyring.so    use_authtok
+
+session     optional    pam_keyinit.so          force revoke
+session     include     system-login
+-session    optional    pam_gnome_keyring.so    auto_start
+-session    optional    pam_kwallet5.so         auto_start

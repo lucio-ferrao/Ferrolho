@@ -1,0 +1,3 @@
+target/
+# Os caminhos deste PC para os scripts de compilação.
+local.env

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O Passarchy no Gestor de Credenciais: só passkeys. -->
+<credential-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="org.ferrao.passarchy.Principal">
+    <capabilities>
+        <capability name="androidx.credentials.TYPE_PUBLIC_KEY_CREDENTIAL" />
+    </capabilities>
+</credential-provider>

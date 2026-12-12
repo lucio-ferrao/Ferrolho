@@ -1,0 +1,16 @@
+[package]
+name = "passarchy-pam"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+# O módulo PAM (pam_passarchy.so) e um programa que corre a mesma autorização, para a experimentar
+# sem mexer no sudo.
+[lib]
+name = "pam_passarchy"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+passarchy-servico = { path = "../passarchy-servico" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "time"] }

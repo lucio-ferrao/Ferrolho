@@ -1,0 +1,64 @@
+# A app Android em versão release, assinada com a chave que só existe nos segredos deste
+# repositório (PASSARCHY_KEYSTORE em base64 e PASSARCHY_KEYSTORE_SENHA). O google-services.json do
+# Firebase também vem dos segredos (GOOGLE_SERVICES_JSON, em base64). O APK fica como artefacto.
+name: App Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - passarchy-android/**
+      - .github/workflows/android.yml
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: passarchy-android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Chave e Firebase
+        env:
+          KEYSTORE: ${{ secrets.PASSARCHY_KEYSTORE }}
+          GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/passarchy.jks"
+          echo "$GOOGLE_SERVICES" | base64 -d > app/google-services.json
+
+      - name: Compilar
+        env:
+          PASSARCHY_KEYSTORE: ${{ runner.temp }}/passarchy.jks
+          PASSARCHY_KEYSTORE_SENHA: ${{ secrets.PASSARCHY_KEYSTORE_SENHA }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Conferir a assinatura e que não é de depuração
+        run: |
+          ferramentas=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=app/build/outputs/apk/release/app-release.apk
+          "$ferramentas/apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certificados.txt"
+          grep -q "CN=Passarchy" "$RUNNER_TEMP/certificados.txt"
+          if "$ferramentas/aapt" dump badging "$apk" | grep -q application-debuggable; then
+            echo "o APK é de depuração" >&2
+            exit 1
+          fi
+
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/passarchy.jks" app/google-services.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passarchy-release
+          path: passarchy-android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30

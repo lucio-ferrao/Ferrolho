@@ -1,0 +1,11 @@
+#!/bin/sh
+# Arranca o serviço; o init volta a arrancá-lo se ele parar.
+# Espera até 30 s pela hora certa e usa o Firebase se a conta de serviço estiver nos dados.
+i=0
+while [ "$(date +%Y)" -lt 2026 ] && [ $i -lt 30 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+set -- servir --dados /dados --endereco 0.0.0.0:15463
+[ -f /dados/firebase.json ] && set -- "$@" --firebase /dados/firebase.json
+exec /usr/bin/passarchy-servico "$@"

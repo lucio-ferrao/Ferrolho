@@ -1,0 +1,32 @@
+image boot.vfat {
+	vfat {
+		files = {
+#BOOT_FILES#
+		}
+	}
+
+	size = 32M
+}
+
+image sdcard.img {
+	hdimage {
+	}
+
+	partition boot {
+		partition-type = 0xC
+		bootable = "true"
+		image = "boot.vfat"
+	}
+
+	# O sistema, montado só de leitura.
+	partition rootfs {
+		partition-type = 0x83
+		image = "rootfs.ext4"
+	}
+
+	# Os dados do serviço: passarchy.json, wpa_supplicant.conf e firebase.json.
+	partition dados {
+		partition-type = 0x83
+		image = "dados.ext4"
+	}
+}

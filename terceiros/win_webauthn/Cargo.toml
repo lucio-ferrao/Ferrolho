@@ -1,0 +1,22 @@
+# Copiado de bitwarden/clients (apps/desktop/desktop_native/win_webauthn), licença GPL-3.0; ver
+# terceiros/win_webauthn/ORIGEM.md. Só este Cargo.toml mudou: sem a herança do workspace deles.
+[package]
+name = "win_webauthn"
+version = "0.0.0"
+license = "GPL-3.0"
+edition = "2021"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+base64 = "0.22"
+tracing = "0.1"
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-core = "=0.62.2"

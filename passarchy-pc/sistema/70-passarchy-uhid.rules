@@ -1,0 +1,4 @@
+# Passarchy: só o serviço da chave de segurança virtual (utilizador passarchy) cria aparelhos HID
+# pelo /dev/uhid; os utilizadores normais não. O hidraw da chave fica acessível ao utilizador da
+# sessão pelas regras do systemd (fido_id e uaccess).
+KERNEL=="uhid", GROUP="passarchy", MODE="0660", OPTIONS+="static_node=uhid"

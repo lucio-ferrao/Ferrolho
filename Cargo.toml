@@ -1,0 +1,3 @@
+[workspace]
+members = ["passarchy-servico", "passarchy-pc", "passarchy-pam", "passarchy-ssh", "passarchy-ctap", "passarchy-windows", "terceiros/win_webauthn"]
+resolver = "2"

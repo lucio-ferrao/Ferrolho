@@ -1,0 +1,18 @@
+#!/bin/sh
+# O compilador e ligador C do Rust para aarch64-pc-windows-gnullvm: o clang do zig ($ZIG), com as
+# bibliotecas mingw-w64 dele. O --target que o cc-rs e o rustc acrescentam é o zig que o escolhe.
+for arg; do
+    shift
+    case "$arg" in
+        --target=*) ;;
+        # o zig procuraria então só ficheiros .dll, e não as bibliotecas de importação (libX.a)
+        -Wl,-Bdynamic|-Wl,-Bstatic) ;;
+        # o mingw do zig liga ele próprio o UCRT, e tem o WaitOnAddress pelo nome do API-set
+        -lmsvcrt) ;;
+        -lsynchronization) set -- "$@" -lapi-ms-win-core-synch-l1-2-0 ;;
+        # o rustc pede assim a libunwind ao clang, o que o zig não aceita: -lunwind
+        --unwindlib=*) set -- "$@" -lunwind ;;
+        *) set -- "$@" "$arg" ;;
+    esac
+done
+exec "${ZIG:-zig}" cc -target aarch64-windows-gnu "$@"

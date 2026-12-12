@@ -1,0 +1,17 @@
+#!/bin/sh
+# SSH para as atualizações do serviço: só a chave de /root/.ssh/authorized_keys, sem palavras-passe.
+# A chave de anfitrião fica nos dados, para não mudar a cada arranque.
+
+CHAVE=/dados/ssh/dropbear_ecdsa_host_key
+
+case "$1" in
+start)
+	mkdir -p /dados/ssh
+	[ -f $CHAVE ] || dropbearkey -t ecdsa -f $CHAVE > /dev/null 2>&1
+	dropbear -s -r $CHAVE -p 22
+	;;
+stop)
+	killall dropbear
+	;;
+esac
+exit 0

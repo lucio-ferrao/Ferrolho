@@ -1,0 +1,7 @@
+# PAM configuration file for hyprlock
+# the 'login' configuration file (see /etc/pam.d/login)
+
+# Passarchy: palavra-passe vazia = aprovar no telemóvel; escrita, segue como sempre.
+auth        [success=done ignore=ignore default=die]  pam_passarchy.so  config=/home/UTILIZADOR/.config/keyarchy modo=sessao prazo=60
+auth        include     login
+

@@ -1,0 +1,6 @@
+.gradle/
+build/
+app/build/
+local.properties
+# Vem do projeto Firebase de cada um; não vai para o repositório.
+app/google-services.json

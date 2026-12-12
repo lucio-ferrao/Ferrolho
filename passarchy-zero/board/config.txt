@@ -1,0 +1,9 @@
+# Firmware do Pi Zero 2 W, 64 bits, sem ecrã.
+start_file=start.elf
+fixup_file=fixup.dat
+kernel=Image
+arm_64bit=1
+gpu_mem=32
+# Sem Bluetooth: a UART principal fica nos pinos 8 e 10 (GPIO 14 e 15), para a consola de emergência.
+dtoverlay=disable-bt
+enable_uart=1
