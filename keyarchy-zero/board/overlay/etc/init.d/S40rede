@@ -1,0 +1,94 @@
+#!/bin/sh
+# Wi-Fi com a configuração da partição de dados (/dados/wpa_supplicant.conf) e endereço por DHCP,
+# com um cão de guarda: o brcmfmac liga sempre à primeira, mas depois de uma queda nem sempre volta,
+# por isso, sem ligação durante 90 s, recomeça o Wi-Fi do zero; à terceira vez sem resultado,
+# reinicia o Zero. Os registos ficam nos dados, para se lerem no PC.
+
+REGISTO=/dados/wpa.txt
+REINICIOS=/dados/wifi-reinicios.txt
+
+esperar_wlan0() {
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ $i -lt 10 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+ligar() {
+	esperar_wlan0
+	ip link set wlan0 up
+	# Sem gestão de energia: com ela o brcmfmac perde a ligação.
+	iw dev wlan0 set power_save off
+	# O registo cresce até 1 MB e depois recomeça.
+	[ -f $REGISTO ] && [ "$(wc -c < $REGISTO)" -gt 1048576 ] && : > $REGISTO
+	# Do modo de depuração, só os eventos e a troca de chaves (EAPOL). O awk do BusyBox (o grep dele
+	# não tem --line-buffered) despeja cada linha logo; continua a ler mesmo sem escrever, senão o
+	# wpa_supplicant morria com a escrita no tubo fechado.
+	wpa_supplicant -d -i wlan0 -c /dados/wpa_supplicant.conf -P /var/run/wpa_supplicant.pid 2>&1 |
+		awk '/CTRL-EVENT|Associated|timed out|EAPOL|4-Way|WPA: RX|WPA: Sending|key_mgmt|selected BSS/ { if (n++ < 5000) { print; fflush() } }' >> $REGISTO &
+	# O endereço fixo, se o houver, reserva-se no router pelo MAC do Zero.
+	udhcpc -b -i wlan0 -p /var/run/udhcpc.pid -x hostname:keyarchy
+}
+
+desligar() {
+	[ -f /var/run/udhcpc.pid ] && kill "$(cat /var/run/udhcpc.pid)" 2>/dev/null
+	[ -f /var/run/wpa_supplicant.pid ] && kill "$(cat /var/run/wpa_supplicant.pid)" 2>/dev/null
+	sleep 2
+}
+
+guarda() {
+	sem=0
+	tentativas=0
+	while sleep 15; do
+		if iw dev wlan0 link 2>/dev/null | grep -q '^Connected'; then
+			sem=0
+			tentativas=0
+			continue
+		fi
+		sem=$((sem + 15))
+		[ $sem -lt 90 ] && continue
+		tentativas=$((tentativas + 1))
+		if [ $tentativas -gt 3 ]; then
+			echo "$(date) sem ligação depois de 3 recomeços: a reiniciar o Zero" >> $REINICIOS
+			sync
+			reboot
+		fi
+		echo "$(date) sem ligação há $sem s: recomeço $tentativas do Wi-Fi" >> $REINICIOS
+		desligar
+		modprobe -r brcmfmac
+		sleep 2
+		modprobe brcmfmac
+		ligar
+		sem=0
+	done
+}
+
+case "$1" in
+start)
+	if [ ! -f /dados/wpa_supplicant.conf ]; then
+		echo "rede: falta /dados/wpa_supplicant.conf"
+		exit 1
+	fi
+	ligar
+	guarda &
+	echo $! > /var/run/guarda-wifi.pid
+	# 30 e 120 s depois, o estado da rede e as mensagens do kernel, também nos dados.
+	(
+		for espera in 30 90; do
+			sleep $espera
+			{
+				date
+				echo "--- ip"; ip addr; ip route
+				echo "--- ligação"; iw dev wlan0 link
+				echo "--- dmesg"; dmesg | tail -n 200
+			} > /dados/arranque-$espera.txt 2>&1
+		done
+	) &
+	;;
+stop)
+	[ -f /var/run/guarda-wifi.pid ] && kill "$(cat /var/run/guarda-wifi.pid)" 2>/dev/null
+	desligar
+	;;
+esac
+exit 0

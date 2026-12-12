@@ -1,3 +1,5 @@
 target/
 # Os caminhos deste PC para os scripts de compilação.
 local.env
+# A saída do Buildroot e os registos de antes da mudança de nome das pastas.
+/passarchy-zero/

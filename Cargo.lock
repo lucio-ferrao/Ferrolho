@@ -1061,6 +1061,106 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyarchy-ctap"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "keyarchy-servico",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "keyarchy-pam"
+version = "0.1.0"
+dependencies = [
+ "keyarchy-servico",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "keyarchy-pc"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "clap",
+ "csv",
+ "dirs",
+ "getrandom 0.4.4",
+ "keyarchy-ctap",
+ "keyarchy-servico",
+ "rpassword",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "keyarchy-servico"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chacha20poly1305",
+ "ciborium",
+ "clap",
+ "getrandom 0.4.4",
+ "hkdf",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "p256",
+ "passkey-authenticator",
+ "passkey-crypto",
+ "passkey-types",
+ "qrcode",
+ "rcgen",
+ "ring",
+ "rustls",
+ "rustls-webpki",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-rustls",
+ "tower",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "keyarchy-ssh"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "keyarchy-servico",
+ "libc",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
+name = "keyarchy-windows"
+version = "0.1.0"
+dependencies = [
+ "ciborium",
+ "dirs",
+ "keyarchy-ctap",
+ "keyarchy-servico",
+ "serde_json",
+ "tokio",
+ "win_webauthn",
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1265,106 +1365,6 @@ dependencies = [
  "primefield",
  "primeorder",
  "sha2",
-]
-
-[[package]]
-name = "passarchy-ctap"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "passarchy-servico",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "passarchy-pam"
-version = "0.1.0"
-dependencies = [
- "passarchy-servico",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "passarchy-pc"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "clap",
- "csv",
- "dirs",
- "getrandom 0.4.4",
- "passarchy-ctap",
- "passarchy-servico",
- "rpassword",
- "serde_json",
- "sha2",
- "tokio",
- "zeroize",
-]
-
-[[package]]
-name = "passarchy-servico"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "base64 0.22.1",
- "bytes",
- "chacha20poly1305",
- "ciborium",
- "clap",
- "getrandom 0.4.4",
- "hkdf",
- "http-body-util",
- "hyper",
- "hyper-util",
- "p256",
- "passkey-authenticator",
- "passkey-crypto",
- "passkey-types",
- "qrcode",
- "rcgen",
- "ring",
- "rustls",
- "rustls-webpki",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-rustls",
- "tower",
- "webpki-roots",
- "zeroize",
-]
-
-[[package]]
-name = "passarchy-ssh"
-version = "0.1.0"
-dependencies = [
- "dirs",
- "libc",
- "passarchy-servico",
- "serde_json",
- "sha2",
- "tokio",
-]
-
-[[package]]
-name = "passarchy-windows"
-version = "0.1.0"
-dependencies = [
- "ciborium",
- "dirs",
- "passarchy-ctap",
- "passarchy-servico",
- "serde_json",
- "tokio",
- "win_webauthn",
- "windows",
- "windows-core",
 ]
 
 [[package]]
