@@ -144,6 +144,46 @@ pub struct PalavraPasseGuardada {
     pub segredo: String,
     /// As cópias da chave desta entrada.
     pub copias: Vec<Copia>,
+    /// O gesto de entrar aprendido no browser. Não é segredo: fica fora da cifra, e o browser
+    /// muda-o sem aprovação.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gesto: Option<Gesto>,
+}
+
+/// O gesto de entrar num site, aprendido quando se entra à mão: o botão em que se carregou, ou o
+/// Enter. A extensão repete-o depois de preencher.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Gesto {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub enter: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub botao: Option<Botao>,
+}
+
+/// O botão, do mais firme para o mais fraco: o id (se não for gerado), o nome, o texto e o rótulo.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Botao {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub nome: String,
+    #[serde(default)]
+    pub texto: String,
+    #[serde(default)]
+    pub rotulo: String,
+}
+
+impl Gesto {
+    /// Um só gesto (o Enter, ou um botão com alguma coisa por onde o encontrar), e curto.
+    pub fn valido(&self) -> bool {
+        match &self.botao {
+            None => self.enter,
+            Some(b) => {
+                let campos = [&b.id, &b.nome, &b.texto, &b.rotulo];
+                !self.enter && campos.iter().any(|c| !c.is_empty()) && campos.iter().all(|c| c.len() <= 200)
+            }
+        }
+    }
 }
 
 pub fn caminho(dir: &Path) -> PathBuf {

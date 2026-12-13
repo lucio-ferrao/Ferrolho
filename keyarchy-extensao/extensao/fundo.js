@@ -1,7 +1,8 @@
 // O fundo da extensão (service worker no Chrome, script de eventos no Firefox): fala com o
 // programa nativo (org.ferrao.passarchy, que é o `keyarchy`), guarda em memória de sessão (nunca
 // no disco) a palavra-passe submetida até se decidir na janelinha, e abre-a para perguntar. A
-// memória de sessão não é legível pelas páginas.
+// memória de sessão não é legível pelas páginas. O gesto de entrar (o botão em que se carregou à
+// mão, ou o Enter) fica no serviço, com a palavra-passe: aprende-se e esquece-se sem aprovação.
 
 // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
 const api = globalThis.browser ?? globalThis.chrome;
@@ -11,21 +12,6 @@ const PRAZO = 5 * 60 * 1000;
 const LEMBRAR = 10 * 60 * 1000;
 
 const sessao = api.storage.session;
-// Os gestos de entrar aprendidos por site (o botão em que se carregou à mão, ou o Enter). Não são
-// segredo e ficam no disco do browser, para servirem depois de o reiniciar.
-const local = api.storage.local;
-async function lerGesto(site) {
-  const { gestos = {} } = await local.get("gestos");
-  return gestos[site] || null;
-}
-async function aprender(site, gesto) {
-  const { gestos = {} } = await local.get("gestos");
-  if (gesto) gestos[site] = gesto;
-  else if (site in gestos) delete gestos[site];
-  else return false;
-  await local.set({ gestos });
-  return true;
-}
 const origem = (url) => {
   try {
     const u = new URL(url);
@@ -75,23 +61,33 @@ async function preencher(site, url) {
   await estado(`Preenchido em ${semEsquema(site)}.`, "");
   // A que se acabou de preencher não se oferece para guardar.
   const { preenchidas = {} } = await sessao.get("preenchidas");
-  preenchidas[site] = { resumo: await resumo(r.palavra_passe), quando: Date.now() };
+  preenchidas[site] = { resumo: await resumo(r.palavra_passe), quando: Date.now(), utilizador: r.utilizador };
   await sessao.set({ preenchidas });
-  return { ...r, gesto: await lerGesto(site) };
+  return r;
+}
+
+// Sem conta, o gesto de todas as contas do site.
+function gesto(site, utilizador, g) {
+  return nativo({ acao: "gesto", endereco: site, utilizador: utilizador ?? null, gesto: g });
 }
 
 async function falhou(site) {
-  await aprender(site, null);
+  const { preenchidas = {} } = await sessao.get("preenchidas");
+  await gesto(site, preenchidas[site]?.utilizador, null);
   await estado(`Não entrou em ${semEsquema(site)}: a palavra-passe saiu do campo, e da próxima vez só se preenche.`, "");
 }
 
 async function submetida(site, m, tab) {
   const { preenchidas = {}, contas = {} } = await sessao.get(["preenchidas", "contas"]);
+  const vista = contas[site] && Date.now() - contas[site].quando < LEMBRAR ? contas[site].valor : "";
+  const utilizador = m.utilizador || vista;
+  // O gesto aprendido vai já para a palavra-passe guardada deste site e conta; se ela for nova,
+  // vai também com ela, se se guardar.
+  if (m.gesto) gesto(site, utilizador, m.gesto);
   const p = preenchidas[site];
   if (p && Date.now() - p.quando < LEMBRAR && p.resumo === (await resumo(m.palavra_passe))) return;
-  const vista = contas[site] && Date.now() - contas[site].quando < LEMBRAR ? contas[site].valor : "";
   await sessao.set({
-    pendente: { site, utilizador: m.utilizador || vista, palavra_passe: m.palavra_passe, quando: Date.now() },
+    pendente: { site, utilizador, palavra_passe: m.palavra_passe, gesto: m.gesto || null, quando: Date.now() },
   });
   await api.action.setBadgeText({ text: "1" });
   api.alarms.create("esquecer", { when: Date.now() + PRAZO });
@@ -116,6 +112,7 @@ async function guardar() {
     endereco: pendente.site,
     utilizador: pendente.utilizador,
     palavra_passe: pendente.palavra_passe,
+    gesto: pendente.gesto,
   });
   await estado(r.erro ? `Não ficou guardada: ${explicar(r.erro)}.` : `Guardada: ${onde}.`, r.erro ? "!" : "");
 }
@@ -139,12 +136,9 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
     preencher(site, sender.url).then(responder);
     return true;
   }
-  if (m.tipo === "submetida" && m.palavra_passe) {
-    if (m.gesto) aprender(site, m.gesto);
-    submetida(site, m, sender.tab);
-  }
+  if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m, sender.tab);
   if (m.tipo === "falhou") falhou(site);
-  if (m.tipo === "esquecer-gesto") aprender(site, null);
+  if (m.tipo === "esquecer-gesto") gesto(site, null, null);
   if (m.tipo === "conta" && m.utilizador) contaVista(site, m.utilizador);
 });
 

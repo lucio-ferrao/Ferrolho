@@ -94,6 +94,11 @@ enum Comando {
     /// Guarda no serviço as palavras-passe de um CSV exportado do Bitwarden, do Chrome ou do
     /// Firefox; um telemóvel aprova o lote. As palavras-passe não se mostram.
     Importar { ficheiro: PathBuf },
+    /// Muda o site das palavras-passe guardadas para `atual` (por exemplo para o domínio de cima,
+    /// que serve em todos os subdomínios): abre cada uma, guarda-a com o site novo (e com o gesto
+    /// de entrar) e só depois apaga a antiga. Um telemóvel aprova cada passo; as palavras-passe não
+    /// se mostram.
+    MudarSite { atual: String, novo: String },
     /// O histórico dos pedidos (aprovados, recusados, expirados…). Um telemóvel aprova e sela-o
     /// para uma chave temporária deste comando. Com --passkey ou --aparelho, só o dessa passkey ou
     /// desse aparelho (os ids de `keyarchy passkeys` e `keyarchy aparelhos`).
@@ -599,6 +604,45 @@ async fn correr(args: Args) -> Result<(), Erro> {
             if lido.ignoradas > 0 {
                 println!("Ignoradas {} linhas: sem site (apps, notas), sem palavra-passe, ou não http(s).", lido.ignoradas);
             }
+        }
+        Comando::MudarSite { atual, novo } => {
+            let atual = keyarchy_servico::servico::origem_de(&atual)?;
+            let novo = keyarchy_servico::servico::origem_de(&novo)?;
+            let c = cfg.cliente()?;
+            // As contas desse site exatamente, pelo ficheiro de estado (sem as palavras-passe em claro).
+            let estado = pedir(&c, "GET", "/copia", None).await?;
+            let contas: Vec<(String, String)> = estado["palavras_passe"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["site"] == atual.as_str())
+                .map(|p| (p["id"].as_str().unwrap_or_default().to_string(), p["utilizador"].as_str().unwrap_or_default().to_string()))
+                .collect();
+            if contas.is_empty() {
+                return Err(Erro::Invalido(format!("não há palavras-passe guardadas para {atual}")));
+            }
+            let falhou = |passo: &str, e: String| Erro::Invalido(format!("{passo}: {e}; nada foi apagado"));
+            let mut entradas = Vec::new();
+            for (id, utilizador) in &contas {
+                println!("A abrir {atual} ({utilizador}): aprova no telemóvel…");
+                let (r, segredo) = nativo::abrir(&c, &atual, Some(id)).await.map_err(|e| falhou("ao abrir", e))?;
+                entradas.push(json!({ "endereco": novo, "utilizador": utilizador, "segredo": *segredo, "gesto": r["gesto"] }));
+            }
+            println!("A guardar em {novo}: aprova no telemóvel…");
+            let pedido = nativo::criar(&c, "/pedidos/guardar-palavras-passe", json!({ "entradas": entradas, "prazo_ms": 120_000 }))
+                .await
+                .map_err(|e| falhou("ao guardar", e))?;
+            nativo::esperar(&c, &pedido).await.map_err(|e| falhou("ao guardar", e))?;
+            for (id, utilizador) in &contas {
+                println!("A apagar a de {atual} ({utilizador}): aprova no telemóvel…");
+                let pedido = nativo::criar(&c, "/pedidos/apagar-palavra-passe", json!({ "id": id }))
+                    .await
+                    .map_err(|e| Erro::Invalido(format!("ao apagar: {e}; a de {novo} já está guardada")))?;
+                nativo::esperar(&c, &pedido)
+                    .await
+                    .map_err(|e| Erro::Invalido(format!("ao apagar: {e}; a de {novo} já está guardada")))?;
+            }
+            println!("Mudadas {} palavras-passe de {atual} para {novo}.", contas.len());
         }
     }
     Ok(())

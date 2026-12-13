@@ -36,8 +36,8 @@ use crate::{
     cripto::{self, Chave},
     de_b64,
     ficheiro::{
-        Aparelho, Copia, CopiaHistorico, Destino, EntradaHistorico, Ficheiro, Historico, Identidade,
-        MAXIMO_HISTORICO, PalavraPasseGuardada, PasskeyGuardada, TipoAparelho,
+        Aparelho, Copia, CopiaHistorico, Destino, EntradaHistorico, Ficheiro, Gesto, Historico,
+        Identidade, MAXIMO_HISTORICO, PalavraPasseGuardada, PasskeyGuardada, TipoAparelho,
     },
     hex, id_novo,
     registos::Registos,
@@ -102,6 +102,9 @@ pub struct Conta {
 pub struct EntradaPalavraPasse {
     pub site: String,
     pub utilizador: String,
+    /// O gesto de entrar, se o browser o aprendeu ao submeter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gesto: Option<Gesto>,
 }
 
 /// Uma conta que um preenchimento pode usar.
@@ -1441,11 +1444,12 @@ impl Servico {
     }
 
     /// Pede para guardar palavras-passe (uma, ou as de uma importação): `(endereço, conta,
-    /// palavra-passe)`. Os endereços passam a site ([`origem_de`]); repetidas, fica a última.
+    /// palavra-passe, gesto de entrar)`. Os endereços passam a site ([`origem_de`]); repetidas,
+    /// fica a última.
     pub async fn pedir_guardar_palavras_passe(
         &self,
         quem: &str,
-        itens: Vec<(String, String, Segredo)>,
+        itens: Vec<(String, String, Segredo, Option<Gesto>)>,
         prazo_ms: Option<u64>,
     ) -> Result<String, Erro> {
         if itens.is_empty() || itens.len() > MAXIMO_PALAVRAS_PASSE {
@@ -1453,7 +1457,7 @@ impl Servico {
         }
         let mut entradas: Vec<EntradaPalavraPasse> = Vec::new();
         let mut segredos: Vec<Segredo> = Vec::new();
-        for (endereco, utilizador, segredo) in itens {
+        for (endereco, utilizador, segredo, gesto) in itens {
             let site = origem_de(&endereco)?;
             if utilizador.len() > 256 || !utilizador.chars().all(visivel) {
                 return Err(Erro::Invalido(format!("conta longa demais ou com caracteres invisíveis em {site}")));
@@ -1461,9 +1465,15 @@ impl Servico {
             if segredo.0.is_empty() || segredo.0.len() > 4096 {
                 return Err(Erro::Invalido(format!("palavra-passe vazia ou longa demais em {site}")));
             }
-            let e = EntradaPalavraPasse { site, utilizador };
-            match entradas.iter().position(|x| *x == e) {
-                Some(n) => segredos[n] = segredo,
+            if gesto.as_ref().is_some_and(|g| !g.valido()) {
+                return Err(Erro::Invalido(format!("gesto de entrar inválido em {site}")));
+            }
+            let e = EntradaPalavraPasse { site, utilizador, gesto };
+            match entradas.iter().position(|x| x.site == e.site && x.utilizador == e.utilizador) {
+                Some(n) => {
+                    entradas[n] = e;
+                    segredos[n] = segredo;
+                }
                 None => {
                     entradas.push(e);
                     segredos.push(segredo);
@@ -1511,6 +1521,42 @@ impl Servico {
             chave: chave.to_string(),
         };
         Ok(self.novo_pedido(&mut i, quem_pede, operacao, prazo(prazo_ms)))
+    }
+
+    /// Muda o gesto de entrar das palavras-passe que servem no site de `endereco` (como no
+    /// preenchimento) e da conta `utilizador` (sem ela, de todas as contas); `None` esquece-o. Não
+    /// é segredo, e por isso não pede aprovação; fica nos registos. Devolve quantas mudaram.
+    pub async fn mudar_gesto(
+        &self,
+        quem: &str,
+        endereco: &str,
+        utilizador: Option<&str>,
+        gesto: Option<Gesto>,
+    ) -> Result<usize, Erro> {
+        let site = origem_de(endereco)?;
+        if gesto.as_ref().is_some_and(|g| !g.valido()) {
+            return Err(Erro::Invalido("gesto de entrar inválido".into()));
+        }
+        let mut i = self.interior.lock().await;
+        let origem = i.aparelho(quem)?.id.clone();
+        let mut f = i.ficheiro.clone();
+        let mut mudadas = 0;
+        for p in f
+            .palavras_passe
+            .iter_mut()
+            .filter(|p| mesmo_site(&site, &p.site) && utilizador.is_none_or(|u| u == p.utilizador))
+        {
+            if p.gesto != gesto {
+                p.gesto = gesto.clone();
+                mudadas += 1;
+            }
+        }
+        if mudadas > 0 {
+            self.gravar(&mut i, f)?;
+            let feito = if gesto.is_some() { "aprendido" } else { "esquecido" };
+            self.registos.escrever(format!("gesto de entrar em {site} {feito}, de {origem}"));
+        }
+        Ok(mudadas)
     }
 
     pub async fn pedir_apagar_palavra_passe(&self, quem: &str, id: &str, prazo_ms: Option<u64>) -> Result<String, Erro> {
@@ -1967,7 +2013,7 @@ impl Servico {
                     .map_err(|_| Erro::Proibido("a resposta não abre a cópia da palavra-passe".into()))?;
                 let segredo = decifrar_palavra_passe(p, &k)?;
                 let entrega = cripto::selar(&de_b64(chave)?, &rotulo_preenchimento(chave), &segredo)?;
-                Ok(json!({ "entrega": entrega, "site": p.site, "utilizador": p.utilizador }))
+                Ok(json!({ "entrega": entrega, "site": p.site, "utilizador": p.utilizador, "gesto": p.gesto }))
             }
             (Operacao::GuardarPalavrasPasse { entradas, segredos }, Abertura::Nada) => {
                 if entradas.len() != segredos.len() {
@@ -1979,7 +2025,9 @@ impl Servico {
                         .palavras_passe
                         .iter()
                         .position(|q| q.site == e.site && q.utilizador == e.utilizador);
-                    // Uma palavra-passe por site e conta: a nova substitui a anterior (com chave nova).
+                    // Uma palavra-passe por site e conta: a nova substitui a anterior (com chave nova),
+                    // e fica com o gesto de entrar dela se não trouxer um.
+                    let gesto = e.gesto.clone().or_else(|| antiga.and_then(|n| f.palavras_passe[n].gesto.clone()));
                     let mut p = PalavraPasseGuardada {
                         id: antiga.map(|n| f.palavras_passe[n].id.clone()).unwrap_or_else(id_novo),
                         site: e.site.clone(),
@@ -1988,6 +2036,7 @@ impl Servico {
                         alterada: agora(),
                         segredo: String::new(),
                         copias: Vec::new(),
+                        gesto,
                     };
                     trancar_palavra_passe(&mut p, s.0.as_bytes(), &f.aparelhos, &f.mestra)?;
                     match antiga {

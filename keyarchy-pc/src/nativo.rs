@@ -5,8 +5,11 @@
 //! (little-endian) à frente, e a resposta vai da mesma forma no stdout, onde nada mais se escreve.
 //!
 //! - `{"acao":"preencher","endereco"}`: pede ao serviço a palavra-passe do site, entregue selada a
-//!   uma chave temporária deste processo, e devolve `{utilizador, palavra_passe}`.
-//! - `{"acao":"guardar","endereco","utilizador","palavra_passe"}`: pede para a guardar.
+//!   uma chave temporária deste processo, e devolve `{utilizador, palavra_passe, gesto}`, com o
+//!   gesto de entrar guardado com ela, se houver.
+//! - `{"acao":"guardar","endereco","utilizador","palavra_passe","gesto"?}`: pede para a guardar.
+//! - `{"acao":"gesto","endereco","utilizador"?,"gesto"?}`: muda (ou, sem gesto, esquece) o gesto
+//!   de entrar das palavras-passe do site e da conta, sem aprovação; devolve `{mudadas}`.
 //!
 //! Os erros vêm em `{"erro"}`: `sem-conta`, `recusado`, `expirou`, ou uma mensagem.
 
@@ -14,6 +17,7 @@ use std::io::{self, Read, Write};
 
 use keyarchy_servico::{cripto, servico::rotulo_preenchimento, tls};
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 
 /// O id da extensão no Firefox (`browser_specific_settings.gecko.id` no manifesto).
 pub const ID_FIREFOX: &str = "keyarchy@ferrao.org";
@@ -50,6 +54,7 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
         let r = match m["acao"].as_str() {
             Some("preencher") => preencher(&cliente, &m).await,
             Some("guardar") => guardar(&cliente, &m).await,
+            Some("gesto") => gesto(&cliente, &m).await,
             _ => Err("ação desconhecida".to_string()),
         };
         escrever(&mut io::stdout().lock(), &r.unwrap_or_else(|e| json!({ "erro": e })))?;
@@ -59,14 +64,26 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
 
 async fn preencher(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
     let endereco = m["endereco"].as_str().ok_or("falta o endereço")?;
+    let (r, palavra_passe) = abrir(c, endereco, None).await?;
+    Ok(json!({ "utilizador": r["utilizador"], "palavra_passe": *palavra_passe, "gesto": r["gesto"] }))
+}
+
+/// Pede ao serviço a palavra-passe do site (com `alvo`, só a dessa conta), entregue selada a uma
+/// chave temporária deste processo, e devolve o resultado do pedido (a conta e o gesto de entrar)
+/// e a palavra-passe.
+pub async fn abrir(c: &tls::Cliente, endereco: &str, alvo: Option<&str>) -> Result<(Value, Zeroizing<String>), String> {
     let (temporaria, chave) = cripto::par_novo();
-    let id = criar(c, "/pedidos/preencher", json!({ "endereco": endereco, "chave": chave })).await?;
+    let mut corpo = json!({ "endereco": endereco, "chave": chave });
+    if let Some(alvo) = alvo {
+        corpo["alvo"] = json!(alvo);
+    }
+    let id = criar(c, "/pedidos/preencher", corpo).await?;
     let r = esperar(c, &id).await?;
     let entrega: cripto::Selado =
         serde_json::from_value(r["entrega"].clone()).map_err(|_| "o serviço não entregou a palavra-passe")?;
     let aberta = cripto::abrir_selado(&temporaria, &entrega, &rotulo_preenchimento(&chave)).map_err(|e| e.to_string())?;
     let palavra_passe = String::from_utf8(aberta.to_vec()).map_err(|_| "palavra-passe que não é texto")?;
-    Ok(json!({ "utilizador": r["utilizador"], "palavra_passe": palavra_passe }))
+    Ok((r, Zeroizing::new(palavra_passe)))
 }
 
 async fn guardar(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
@@ -74,14 +91,24 @@ async fn guardar(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
         "endereco": m["endereco"],
         "utilizador": m["utilizador"].as_str().unwrap_or_default(),
         "segredo": m["palavra_passe"],
+        "gesto": m["gesto"],
     });
     let id = criar(c, "/pedidos/guardar-palavras-passe", json!({ "entradas": [entrada], "prazo_ms": 120_000 })).await?;
     esperar(c, &id).await?;
     Ok(json!({}))
 }
 
+async fn gesto(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
+    let corpo = json!({ "endereco": m["endereco"], "utilizador": m["utilizador"], "gesto": m["gesto"] });
+    let (codigo, r) = c.pedir("POST", "/palavras-passe/gesto", Some(corpo)).await.map_err(|e| e.to_string())?;
+    match codigo {
+        200..300 => Ok(r),
+        _ => Err(r["mensagem"].as_str().map(str::to_string).unwrap_or(format!("erro {codigo}"))),
+    }
+}
+
 /// Cria o pedido e devolve o id; sem conta para o site, `sem-conta`.
-async fn criar(c: &tls::Cliente, caminho: &str, corpo: Value) -> Result<String, String> {
+pub async fn criar(c: &tls::Cliente, caminho: &str, corpo: Value) -> Result<String, String> {
     let (codigo, r) = c.pedir("POST", caminho, Some(corpo)).await.map_err(|e| e.to_string())?;
     match codigo {
         200..300 => r["pedido"].as_str().map(str::to_string).ok_or_else(|| "resposta sem pedido".into()),
@@ -91,7 +118,7 @@ async fn criar(c: &tls::Cliente, caminho: &str, corpo: Value) -> Result<String, 
 }
 
 /// Espera que o telemóvel decida e devolve o resultado.
-async fn esperar(c: &tls::Cliente, id: &str) -> Result<Value, String> {
+pub async fn esperar(c: &tls::Cliente, id: &str) -> Result<Value, String> {
     loop {
         let (codigo, r) = c
             .pedir("GET", &format!("/pedidos/{id}/resultado?espera_ms=60000"), None)

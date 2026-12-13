@@ -104,12 +104,12 @@ mostra o comando de quem chamou o ssh (por exemplo, `git push`) e o do próprio 
 `keyarchy-extensao/instalar.sh [pastas de dados do browser]` regista o programa nativo, e a
 extensão carrega-se a partir de `keyarchy-extensao/extensao`. Alt+Shift+P, ou o botão «Preencher
 esta página», pede a palavra-passe do site, que é o browser que diz; o telemóvel escolhe a conta e
-aprova, e a extensão preenche. Se já se entrou à mão nesse site, repete o gesto dessa vez (o
-mesmo botão, ou o Enter), para a palavra-passe ficar o menos tempo possível na página; se 5 s
-depois ela continuar no campo, apaga-a e esquece o gesto, e a entrada manual seguinte ensina-o de
-novo. Ao submeter uma palavra-passe nova, a janela da
-extensão pergunta se se guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>`
-importa exportações do Bitwarden, do Chrome e do Firefox.
+aprova, e a extensão preenche. Se já se entrou à mão nesse site, repete o gesto dessa vez (o mesmo
+botão, ou o Enter, guardado no serviço com a palavra-passe), para ela ficar o menos tempo possível
+na página; se 5 s depois ela continuar no campo, apaga-a e esquece o gesto, e a entrada manual
+seguinte ensina-o de novo. Ao submeter uma palavra-passe nova, a janela da extensão pergunta se se
+guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>` importa exportações do
+Bitwarden, do Chrome e do Firefox.
 
 ### Windows
 

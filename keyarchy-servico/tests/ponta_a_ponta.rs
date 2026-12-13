@@ -1015,6 +1015,46 @@ async fn palavras_passe() {
     assert_eq!((segredo.as_str(), r["utilizador"].as_str()), ("nova ç", Some("ana")));
     assert_eq!(preencher(&l, &pc, &tel, "https://exemplo.pt/").await.0, "s3gr3do do exemplo");
 
+    // O gesto de entrar: muda-se sem aprovação, pelo site (como no preenchimento) e pela conta,
+    // volta no preenchimento, fica com a palavra-passe guardada de novo sem ele, e esquece-se.
+    let gesto = json!({ "botao": { "id": "submit", "nome": "", "texto": "Entrar", "rotulo": "" } });
+    let mudar = |endereco: &str, utilizador: Value, gesto: Value| {
+        json!({ "endereco": endereco, "utilizador": utilizador, "gesto": gesto })
+    };
+    let r = pedir_ok(&c, "POST", "/palavras-passe/gesto", Some(mudar("https://gist.github.com/login", json!("ana"), gesto.clone()))).await;
+    assert_eq!(r["mudadas"], 1);
+    let r = pedir_ok(&c, "POST", "/palavras-passe/gesto", Some(mudar("https://github.com", json!("outra"), gesto.clone()))).await;
+    assert_eq!(r["mudadas"], 0);
+    assert_eq!(preencher(&l, &pc, &tel, "https://github.com").await.1["gesto"], gesto);
+    assert!(preencher(&l, &pc, &tel, "https://exemplo.pt").await.1["gesto"].is_null());
+    for mau in [
+        json!({}),
+        json!({ "enter": true, "botao": { "texto": "Entrar" } }),
+        json!({ "botao": {} }),
+        json!({ "botao": { "texto": "x".repeat(201) } }),
+    ] {
+        let (codigo, _) = c
+            .pedir("POST", "/palavras-passe/gesto", Some(mudar("https://github.com", Value::Null, mau.clone())))
+            .await
+            .unwrap();
+        assert_eq!(codigo, 400, "{mau}");
+    }
+    let guardar = |gesto: Value| {
+        json!({ "entradas": [{ "endereco": "https://github.com", "utilizador": "ana", "segredo": "nova ç", "gesto": gesto }] })
+    };
+    let r = pedir_ok(&c, "POST", "/pedidos/guardar-palavras-passe", Some(guardar(Value::Null))).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+    assert_eq!(preencher(&l, &pc, &tel, "https://github.com").await.1["gesto"], gesto);
+    let r = pedir_ok(&c, "POST", "/palavras-passe/gesto", Some(mudar("https://github.com", Value::Null, Value::Null))).await;
+    assert_eq!(r["mudadas"], 1);
+    assert!(preencher(&l, &pc, &tel, "https://github.com").await.1["gesto"].is_null());
+    let r = pedir_ok(&c, "POST", "/pedidos/guardar-palavras-passe", Some(guardar(json!({ "enter": true })))).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+    let (segredo, r) = preencher(&l, &pc, &tel, "https://github.com").await;
+    assert_eq!((segredo.as_str(), &r["gesto"]), ("nova ç", &json!({ "enter": true })));
+
     // Um telemóvel novo fica com cópia; revogado, as chaves mudam e o outro continua a abrir.
     let tel2 = Telemovel::novo("tablet");
     let id2 = registar_telemovel(&l, &pc, &tel2, Aprovador::Telemovel(&tel)).await;

@@ -135,10 +135,11 @@
     true,
   );
   // O atalho do browser e o botão da janelinha: responde só quem tem onde preencher.
-  // O esquecer da janelinha passa por aqui para o fundo saber de que site é (sender.url).
+  // O esquecer da janelinha passa por aqui para o fundo saber de que site é (sender.url): da página,
+  // e dos frames com palavra-passe.
   api.runtime.onMessage.addListener((m, _remetente, responder) => {
     if (m.tipo === "esquecer-gesto") {
-      api.runtime.sendMessage({ tipo: "esquecer-gesto" });
+      if (window === window.top || senhas().length) api.runtime.sendMessage({ tipo: "esquecer-gesto" });
       return;
     }
     if (m.tipo !== "atalho" || !senhas().length) return;
