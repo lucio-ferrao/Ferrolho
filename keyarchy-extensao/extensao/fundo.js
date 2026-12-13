@@ -11,6 +11,21 @@ const PRAZO = 5 * 60 * 1000;
 const LEMBRAR = 10 * 60 * 1000;
 
 const sessao = api.storage.session;
+// Os gestos de entrar aprendidos por site (o botão em que se carregou à mão, ou o Enter). Não são
+// segredo e ficam no disco do browser, para servirem depois de o reiniciar.
+const local = api.storage.local;
+async function lerGesto(site) {
+  const { gestos = {} } = await local.get("gestos");
+  return gestos[site] || null;
+}
+async function aprender(site, gesto) {
+  const { gestos = {} } = await local.get("gestos");
+  if (gesto) gestos[site] = gesto;
+  else if (site in gestos) delete gestos[site];
+  else return false;
+  await local.set({ gestos });
+  return true;
+}
 const origem = (url) => {
   try {
     const u = new URL(url);
@@ -62,7 +77,12 @@ async function preencher(site, url) {
   const { preenchidas = {} } = await sessao.get("preenchidas");
   preenchidas[site] = { resumo: await resumo(r.palavra_passe), quando: Date.now() };
   await sessao.set({ preenchidas });
-  return r;
+  return { ...r, gesto: await lerGesto(site) };
+}
+
+async function falhou(site) {
+  await aprender(site, null);
+  await estado(`Não entrou em ${semEsquema(site)}: a palavra-passe saiu do campo, e da próxima vez só se preenche.`, "");
 }
 
 async function submetida(site, m, tab) {
@@ -119,7 +139,12 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
     preencher(site, sender.url).then(responder);
     return true;
   }
-  if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m, sender.tab);
+  if (m.tipo === "submetida" && m.palavra_passe) {
+    if (m.gesto) aprender(site, m.gesto);
+    submetida(site, m, sender.tab);
+  }
+  if (m.tipo === "falhou") falhou(site);
+  if (m.tipo === "esquecer-gesto") aprender(site, null);
   if (m.tipo === "conta" && m.utilizador) contaVista(site, m.utilizador);
 });
 

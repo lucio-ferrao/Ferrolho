@@ -31,6 +31,13 @@ $("preencher").addEventListener("click", async () => {
   const r = aba && (await api.tabs.sendMessage(aba.id, { tipo: "atalho" }).catch(() => undefined));
   $("sem-campo").hidden = Boolean(r);
 });
+// O gesto de entrar aprendido neste site: o pedido vai pela página, porque é o browser que diz ao
+// fundo de que site vem.
+$("esquecer-botao").addEventListener("click", async () => {
+  const [aba] = await api.tabs.query({ active: true, currentWindow: true });
+  if (aba) await api.tabs.sendMessage(aba.id, { tipo: "esquecer-gesto" }).catch(() => {});
+  $("esquecido").hidden = false;
+});
 $("agora-nao").addEventListener("click", () => {
   api.runtime.sendMessage({ tipo: "esquecer" });
   window.close();
