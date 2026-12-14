@@ -243,12 +243,15 @@ impl Telemovel {
                 let entradas: Vec<EntradaPalavraPasse> = serde_json::from_value(p["entradas"].clone()).unwrap();
                 l.extend(["guardar-palavras-passe".into(), resumo_entradas(&entradas)]);
             }
-            "preencher" => l.extend([
-                "preencher".into(),
-                s(&p["site"]),
-                s(&p["chave"]),
-                complemento.unwrap().to_string(),
-            ]),
+            "preencher" => {
+                l.extend([
+                    "preencher".into(),
+                    s(&p["site"]),
+                    s(&p["chave"]),
+                    complemento.unwrap().to_string(),
+                ]);
+                l.extend(p["contexto"].as_array().into_iter().flatten().map(s));
+            }
             "apagar-palavra-passe" => l.extend(["apagar-palavra-passe".into(), s(&p["palavra_passe"])]),
             t => panic!("tipo {t}"),
         }
@@ -1054,6 +1057,26 @@ async fn palavras_passe() {
     assert_eq!(codigo, 200, "{a}");
     let (segredo, r) = preencher(&l, &pc, &tel, "https://github.com").await;
     assert_eq!((segredo.as_str(), &r["gesto"]), ("nova ç", &json!({ "enter": true })));
+
+    // Com contexto (o comando que recebe a palavra-passe): o telemóvel vê-o e assina-o com o resto.
+    let (temporaria, publica) = cripto::par_novo();
+    let corpo = json!({ "endereco": "https://github.com", "chave": publica, "contexto": ["gh pr list"] });
+    let r = pedir_ok(&c, "POST", "/pedidos/preencher", Some(corpo)).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{id}"), None).await;
+    assert_eq!(p["contexto"], json!(["gh pr list"]));
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    let r = resultado(&c, &id).await;
+    let entrega: cripto::Selado = serde_json::from_value(r["resultado"]["entrega"].clone()).unwrap();
+    let aberto = cripto::abrir_selado(&temporaria, &entrega, &rotulo_preenchimento(&publica)).unwrap();
+    assert_eq!(aberto.as_slice(), "nova ç".as_bytes());
+    let (_, publica) = cripto::par_novo();
+    for mau in [json!([""]), json!(["a", "b", "c", "d", "e"]), json!(["x\u{200b}y"])] {
+        let corpo = json!({ "endereco": "https://github.com", "chave": publica, "contexto": mau });
+        let (codigo, _) = c.pedir("POST", "/pedidos/preencher", Some(corpo)).await.unwrap();
+        assert_eq!(codigo, 400, "{mau}");
+    }
 
     // Um telemóvel novo fica com cópia; revogado, as chaves mudam e o outro continua a abrir.
     let tel2 = Telemovel::novo("tablet");

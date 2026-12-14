@@ -99,6 +99,27 @@ enum Comando {
     /// de entrar) e só depois apaga a antiga. Um telemóvel aprova cada passo; as palavras-passe não
     /// se mostram.
     MudarSite { atual: String, novo: String },
+    /// Corre um comando com a palavra-passe do `site`, guardada no serviço, na variável de ambiente
+    /// `variavel`, e só nela: um telemóvel aprova cada vez, com o comando à vista. Por exemplo o gh:
+    /// `keyarchy correr --site https://api.github.com --variavel GH_TOKEN -- gh pr list`.
+    Correr {
+        #[arg(long)]
+        site: String,
+        #[arg(long)]
+        variavel: String,
+        /// O comando e os seus argumentos.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        comando: Vec<String>,
+    },
+    /// Guarda no serviço uma palavra-passe lida do stdin (num terminal, sem eco) para o `site` e a
+    /// `conta`; um telemóvel aprova. Por exemplo o token do gh:
+    /// `gh auth token | keyarchy guardar --site https://api.github.com --conta lucio-ferrao`.
+    Guardar {
+        #[arg(long)]
+        site: String,
+        #[arg(long, default_value = "")]
+        conta: String,
+    },
     /// O histórico dos pedidos (aprovados, recusados, expirados…). Um telemóvel aprova e sela-o
     /// para uma chave temporária deste comando. Com --passkey ou --aparelho, só o dessa passkey ou
     /// desse aparelho (os ids de `keyarchy passkeys` e `keyarchy aparelhos`).
@@ -605,6 +626,60 @@ async fn correr(args: Args) -> Result<(), Erro> {
                 println!("Ignoradas {} linhas: sem site (apps, notas), sem palavra-passe, ou não http(s).", lido.ignoradas);
             }
         }
+        Comando::Correr { site, variavel, comando } => {
+            let c = cfg.cliente()?;
+            // O que o telemóvel mostra: o comando, com o programa pelo nome (gh, não /usr/bin/gh).
+            let mut mostrado = comando.clone();
+            if let Some(nome) = Path::new(&comando[0]).file_name() {
+                mostrado[0] = nome.to_string_lossy().into_owned();
+            }
+            let linha = keyarchy_servico::servico::comando_de(&mostrado)
+                .ok_or_else(|| Erro::Invalido("comando comprido demais para o mostrar no telemóvel".into()))?;
+            eprintln!("Keyarchy: aprova no telemóvel: {linha}");
+            let (_, segredo) = nativo::abrir(&c, &site, None, &[linha]).await.map_err(|e| {
+                Erro::Invalido(match e.as_str() {
+                    "sem-conta" => format!("não há palavra-passe guardada para {site}"),
+                    "recusado" => "recusado no telemóvel".into(),
+                    "expirou" => "ninguém aprovou a tempo".into(),
+                    _ => e,
+                })
+            })?;
+            let mut processo = std::process::Command::new(&comando[0]);
+            processo.args(&comando[1..]).env(&variavel, segredo.as_str());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                // Este processo dá lugar ao comando: a palavra-passe fica só no ambiente dele.
+                return Err(Erro::Io(processo.exec()));
+            }
+            #[cfg(not(unix))]
+            std::process::exit(processo.status()?.code().unwrap_or(1));
+        }
+        Comando::Guardar { site, conta } => {
+            use std::io::{IsTerminal, Read};
+            let lido = if std::io::stdin().is_terminal() {
+                zeroize::Zeroizing::new(rpassword::prompt_password("Palavra-passe: ").map_err(Erro::Io)?)
+            } else {
+                let mut s = zeroize::Zeroizing::new(String::new());
+                std::io::stdin().read_to_string(&mut s)?;
+                s
+            };
+            let segredo = zeroize::Zeroizing::new(lido.trim_end_matches(['\n', '\r']).to_string());
+            if segredo.is_empty() {
+                return Err(Erro::Invalido("palavra-passe vazia".into()));
+            }
+            let c = cfg.cliente()?;
+            let entrada = json!({ "endereco": site, "utilizador": conta, "segredo": segredo.as_str() });
+            let r = pedir(
+                &c,
+                "POST",
+                "/pedidos/guardar-palavras-passe",
+                Some(json!({ "entradas": [entrada], "prazo_ms": 120_000 })),
+            )
+            .await?;
+            esperar_aprovacao(&c, r["pedido"].as_str().unwrap_or_default()).await?;
+            println!("Palavra-passe de {site} guardada.");
+        }
         Comando::MudarSite { atual, novo } => {
             let atual = keyarchy_servico::servico::origem_de(&atual)?;
             let novo = keyarchy_servico::servico::origem_de(&novo)?;
@@ -625,7 +700,7 @@ async fn correr(args: Args) -> Result<(), Erro> {
             let mut entradas = Vec::new();
             for (id, utilizador) in &contas {
                 println!("A abrir {atual} ({utilizador}): aprova no telemóvel…");
-                let (r, segredo) = nativo::abrir(&c, &atual, Some(id)).await.map_err(|e| falhou("ao abrir", e))?;
+                let (r, segredo) = nativo::abrir(&c, &atual, Some(id), &[]).await.map_err(|e| falhou("ao abrir", e))?;
                 entradas.push(json!({ "endereco": novo, "utilizador": utilizador, "segredo": *segredo, "gesto": r["gesto"] }));
             }
             println!("A guardar em {novo}: aprova no telemóvel…");

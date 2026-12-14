@@ -187,6 +187,10 @@ pub enum Operacao {
         site: String,
         contas: Vec<ContaPalavraPasse>,
         chave: String,
+        /// O que levou ao pedido, como o PC o diz: no `keyarchy correr`, o comando que vai receber a
+        /// palavra-passe (`gh pr list`). Informativo, como o de uma entrada.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        contexto: Vec<String>,
     },
     ApagarPalavraPasse {
         /// O id da palavra-passe (o pedido já tem um `id`).
@@ -248,9 +252,18 @@ impl Operacao {
 /// - `ver-historico`: chave temporária, filtro (ou vazio), resumo do que o telemóvel entrega.
 ///
 /// `complemento` é a conta escolhida numa entrada, ou o resumo da entrega no ver-histórico. O
-/// contexto de uma entrada, se o houver, vai no fim, uma linha cada.
+/// contexto de uma entrada ou de um preenchimento, se o houver, vai no fim, uma linha cada.
 ///
 /// Os valores binários vão em base64url sem `=`, como na API.
+/// Cada linha do contexto é uma linha da mensagem assinada e o telemóvel mostra-a: poucas, curtas
+/// e sem caracteres invisíveis.
+fn validar_contexto(contexto: &[String]) -> Result<(), Erro> {
+    if contexto.len() > 4 || contexto.iter().any(|l| l.is_empty() || l.len() > 4096 || !l.chars().all(visivel)) {
+        return Err(Erro::Invalido("contexto com linhas a mais, vazias, longas demais ou com caracteres invisíveis".into()));
+    }
+    Ok(())
+}
+
 pub fn mensagem_aprovacao(id: &str, operacao: &Operacao, complemento: Option<&str>) -> Vec<u8> {
     let id_credencial = complemento;
     let mut linhas = vec!["passarchy aprovacao v1".to_string(), id.to_string()];
@@ -308,12 +321,17 @@ pub fn mensagem_aprovacao(id: &str, operacao: &Operacao, complemento: Option<&st
         Operacao::GuardarPalavrasPasse { entradas, .. } => {
             linhas.extend(["guardar-palavras-passe".into(), resumo_entradas(entradas)])
         }
-        Operacao::Preencher { site, chave, .. } => linhas.extend([
-            "preencher".into(),
-            site.clone(),
-            chave.clone(),
-            complemento.unwrap_or_default().to_string(),
-        ]),
+        Operacao::Preencher {
+            site, chave, contexto, ..
+        } => {
+            linhas.extend([
+                "preencher".into(),
+                site.clone(),
+                chave.clone(),
+                complemento.unwrap_or_default().to_string(),
+            ]);
+            linhas.extend(contexto.iter().cloned());
+        }
         Operacao::ApagarPalavraPasse { palavra_passe, .. } => {
             linhas.extend(["apagar-palavra-passe".into(), palavra_passe.clone()])
         }
@@ -1347,10 +1365,7 @@ impl Servico {
         if de_b64(client_data_hash)?.len() != 32 {
             return Err(Erro::Invalido("o clientDataHash tem 32 bytes".into()));
         }
-        // Cada linha do contexto é uma linha da mensagem assinada e o telemóvel mostra-a.
-        if contexto.len() > 4 || contexto.iter().any(|l| l.is_empty() || l.len() > 4096 || !l.chars().all(visivel)) {
-            return Err(Erro::Invalido("contexto com linhas a mais, vazias, longas demais ou com caracteres invisíveis".into()));
-        }
+        validar_contexto(contexto)?;
         let mut i = self.interior.lock().await;
         let origem = i.aparelho(quem)?.id.clone();
         let contas: Vec<Conta> = i
@@ -1495,9 +1510,11 @@ impl Servico {
         endereco: &str,
         chave: &str,
         alvo: Option<&str>,
+        contexto: &[String],
         prazo_ms: Option<u64>,
     ) -> Result<String, Erro> {
         let site = origem_de(endereco)?;
+        validar_contexto(contexto)?;
         cripto::ler_ponto(&de_b64(chave)?)?;
         let mut i = self.interior.lock().await;
         let quem_pede = i.aparelho(quem)?.id.clone();
@@ -1519,6 +1536,7 @@ impl Servico {
             site,
             contas,
             chave: chave.to_string(),
+            contexto: contexto.to_vec(),
         };
         Ok(self.novo_pedido(&mut i, quem_pede, operacao, prazo(prazo_ms)))
     }

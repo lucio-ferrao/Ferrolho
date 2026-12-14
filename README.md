@@ -113,12 +113,20 @@ preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe
 extensão pergunta se se guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>`
 importa exportações do Bitwarden, do Chrome e do Firefox.
 
+Para tokens de outros programas, `keyarchy guardar --site <site> --conta <conta>` guarda um segredo
+lido do stdin, e `keyarchy correr --site <site> --variavel <VAR> -- <comando>` corre o comando com
+esse segredo só na variável de ambiente dele, depois de o telemóvel aprovar, com o comando à vista.
+O `keyarchy-pc/gh`, posto antes do gh no PATH, faz isto a cada `gh`, com o token em `GH_TOKEN`.
+
 ### Windows
 
 `keyarchy-windows/construir.sh` compila para `aarch64-pc-windows-gnullvm` (com o zig como
 compilador) e monta a pasta do pacote. No Windows, com o modo de programador ligado,
 `Add-AppxPackage -Register <pasta>\AppxManifest.xml`; abrir o Keyarchy pelo menu Iniciar regista o
 gestor, que se liga em Definições > Contas > Chaves de acesso > Opções avançadas.
+As palavras-passe no Chrome, no Edge e no Firefox do Windows: `instalar-extensao.ps1`, na mesma
+pasta, regista o `keyarchy.exe` como programa nativo (no registo do utilizador), e a extensão
+carrega-se a partir de `extensao` (no Firefox, sem assinatura, como extra temporário).
 
 ### A app
 

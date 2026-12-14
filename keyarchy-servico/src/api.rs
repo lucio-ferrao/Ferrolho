@@ -21,7 +21,7 @@
 //! | `POST /pedidos/autorizar` | registados | `{servico, utilizador, comando, prazo_ms?}`: um comando a autorizar (o `sudo`) |
 //! | `GET /palavras-passe` | telemóvel | os sites e as contas, sem as palavras-passe |
 //! | `POST /pedidos/guardar-palavras-passe` | registados | `{entradas: [{endereco, utilizador, segredo}], prazo_ms?}` |
-//! | `POST /pedidos/preencher` | registados | `{endereco, chave, alvo?, prazo_ms?}`: a palavra-passe do site, selada para `chave` |
+//! | `POST /pedidos/preencher` | registados | `{endereco, chave, alvo?, contexto?, prazo_ms?}`: a palavra-passe do site, selada para `chave` |
 //! | `POST /pedidos/apagar-palavra-passe` | registados | `{id, prazo_ms?}` |
 //! | `POST /palavras-passe/gesto` | registados | `{endereco, utilizador?, gesto?}`: o gesto de entrar das palavras-passe do site (sem aprovação: não é segredo) |
 //! | `GET /pedidos` | telemóvel | os pendentes |
@@ -352,12 +352,14 @@ struct Preencher {
     endereco: String,
     chave: String,
     alvo: Option<String>,
+    #[serde(default)]
+    contexto: Vec<String>,
     prazo_ms: Option<u64>,
 }
 
 async fn preencher(State(s): S, Extension(c): C, Json(r): Json<Preencher>) -> Resultado {
     let id = s
-        .pedir_preenchimento(&quem(&c), &r.endereco, &r.chave, r.alvo.as_deref(), r.prazo_ms)
+        .pedir_preenchimento(&quem(&c), &r.endereco, &r.chave, r.alvo.as_deref(), &r.contexto, r.prazo_ms)
         .await?;
     ok(json!({ "pedido": id }))
 }

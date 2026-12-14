@@ -1,0 +1,10 @@
+#!/bin/sh
+# O gh com o token no Keyarchy: cada execução pede aprovação no telemóvel, com o comando à vista,
+# e o token só existe no ambiente desse gh (GH_TOKEN). Instala-se antes do gh no PATH, por exemplo
+# em ~/.local/bin/gh. KEYARCHY é o comando keyarchy (por omissão o do programa nativo da extensão)
+# e GH o gh verdadeiro. A ajuda e a versão não precisam do token.
+GH=${GH:-/usr/bin/gh}
+case "${1:-}" in
+    "" | help | --help | -h | version | --version | completion) exec "$GH" "$@" ;;
+esac
+exec "${KEYARCHY:-$HOME/.local/lib/passarchy/keyarchy}" correr --site https://api.github.com --variavel GH_TOKEN -- "$GH" "$@"

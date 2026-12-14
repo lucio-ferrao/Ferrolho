@@ -9,7 +9,7 @@ object Pedidos {
      * A mensagem de aprovação, montada só com o que o pedido mostra (a mesma regra que o serviço
      * usa em `servico::mensagem_aprovacao`): linhas separadas por `\n`. `complemento` é a conta
      * escolhida numa entrada, ou o resumo do histórico entregue num ver-histórico. O contexto de
-     * uma entrada, se o houver, vai no fim, uma linha cada.
+     * uma entrada ou de um preenchimento, se o houver, vai no fim, uma linha cada.
      */
     fun mensagem(p: JSONObject, complemento: String?): ByteArray {
         val linhas = mutableListOf("passarchy aprovacao v1", p.getString("id"))
@@ -35,7 +35,10 @@ object Pedidos {
             "autorizar" -> linhas += listOf("autorizar", p.getString("servico"), p.getString("utilizador"), p.getString("comando"))
             "ver-historico" -> linhas += listOf("ver-historico", p.getString("chave"), p.campo("filtro").orEmpty(), complemento.orEmpty())
             "guardar-palavras-passe" -> linhas += listOf("guardar-palavras-passe", resumoEntradas(p.getJSONArray("entradas")))
-            "preencher" -> linhas += listOf("preencher", p.getString("site"), p.getString("chave"), complemento.orEmpty())
+            "preencher" -> {
+                linhas += listOf("preencher", p.getString("site"), p.getString("chave"), complemento.orEmpty())
+                linhas += linhasContexto(p)
+            }
             "apagar-palavra-passe" -> linhas += listOf("apagar-palavra-passe", p.getString("palavra_passe"))
             else -> error("tipo de pedido desconhecido")
         }

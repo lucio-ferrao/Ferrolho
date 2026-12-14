@@ -64,18 +64,26 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
 
 async fn preencher(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
     let endereco = m["endereco"].as_str().ok_or("falta o endereço")?;
-    let (r, palavra_passe) = abrir(c, endereco, None).await?;
+    let (r, palavra_passe) = abrir(c, endereco, None, &[]).await?;
     Ok(json!({ "utilizador": r["utilizador"], "palavra_passe": *palavra_passe, "gesto": r["gesto"] }))
 }
 
 /// Pede ao serviço a palavra-passe do site (com `alvo`, só a dessa conta), entregue selada a uma
 /// chave temporária deste processo, e devolve o resultado do pedido (a conta e o gesto de entrar)
-/// e a palavra-passe.
-pub async fn abrir(c: &tls::Cliente, endereco: &str, alvo: Option<&str>) -> Result<(Value, Zeroizing<String>), String> {
+/// e a palavra-passe. O `contexto` (o comando que a vai usar) aparece no telemóvel.
+pub async fn abrir(
+    c: &tls::Cliente,
+    endereco: &str,
+    alvo: Option<&str>,
+    contexto: &[String],
+) -> Result<(Value, Zeroizing<String>), String> {
     let (temporaria, chave) = cripto::par_novo();
     let mut corpo = json!({ "endereco": endereco, "chave": chave });
     if let Some(alvo) = alvo {
         corpo["alvo"] = json!(alvo);
+    }
+    if !contexto.is_empty() {
+        corpo["contexto"] = json!(contexto);
     }
     let id = criar(c, "/pedidos/preencher", corpo).await?;
     let r = esperar(c, &id).await?;
