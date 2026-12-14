@@ -1137,12 +1137,14 @@ dependencies = [
 name = "keyarchy-ssh"
 version = "0.1.0"
 dependencies = [
+ "ciborium",
  "dirs",
  "keyarchy-servico",
  "libc",
  "serde_json",
  "sha2",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

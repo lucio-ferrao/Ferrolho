@@ -213,12 +213,15 @@ impl PluginAuthenticator for Gestor {
                 registar(&e);
             }
         });
+        // Também o objeto de atestação inteiro e o id da credencial: o Chrome monta-os a partir dos
+        // dados do autenticador, mas a libfido2 (a do ssh-keygen do Windows) lê o objeto tal como vem
+        // e falha sem ele.
         let resposta = PluginMakeCredentialResponse {
             format_type: "none".into(),
+            attestation_statement: Some(vec![0xa0]),
+            attestation_object: Some(autenticador::objeto_atestacao_none(&dados)),
+            credential_id: autenticador::id_credencial_de(&dados),
             authenticator_data: dados,
-            attestation_statement: None,
-            attestation_object: None,
-            credential_id: None,
             extensions: None,
             used_transport: CtapTransport::Internal,
             ep_att: false,

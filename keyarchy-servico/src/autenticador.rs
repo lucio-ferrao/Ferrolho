@@ -220,6 +220,46 @@ pub struct Registo {
     pub chave_publica: Vec<u8>,
 }
 
+/// O objeto de atestação "none" de uns dados do autenticador, em CBOR, com as chaves de texto pela
+/// ordem canónica do CTAP2: tamanho e depois ordem lexical.
+pub fn objeto_atestacao_none(dados_autenticador: &[u8]) -> Vec<u8> {
+    let atestacao = ciborium::Value::Map(vec![
+        ("fmt".into(), "none".into()),
+        ("attStmt".into(), ciborium::Value::Map(Vec::new())),
+        ("authData".into(), ciborium::Value::Bytes(dados_autenticador.to_vec())),
+    ]);
+    let mut objeto = Vec::new();
+    ciborium::into_writer(&atestacao, &mut objeto).expect("CBOR");
+    objeto
+}
+
+/// O id da credencial nos dados do autenticador de um registo: depois do resumo do rp_id (32 bytes),
+/// das flags (1), do contador (4) e do AAGUID (16), o tamanho em 2 bytes e o id.
+pub fn id_credencial_de(dados_autenticador: &[u8]) -> Option<Vec<u8>> {
+    let n = u16::from_be_bytes(dados_autenticador.get(53..55)?.try_into().ok()?) as usize;
+    dados_autenticador.get(55..55 + n).map(<[u8]>::to_vec)
+}
+
+/// A chave pública da credencial nos dados do autenticador de um registo, como ponto P-256 sem
+/// compressão (0x04, x e y): a chave COSE que vem a seguir ao id.
+pub fn ponto_publico_de(dados_autenticador: &[u8]) -> Option<Vec<u8>> {
+    let n = id_credencial_de(dados_autenticador)?.len();
+    let cose: ciborium::Value = ciborium::from_reader(dados_autenticador.get(55 + n..)?).ok()?;
+    let coordenada = |k: i64| {
+        cose.as_map()?
+            .iter()
+            .find(|(c, _)| c.as_integer() == Some(k.into()))?
+            .1
+            .as_bytes()
+            .filter(|b| b.len() == 32)
+            .cloned()
+    };
+    let mut ponto = vec![0x04];
+    ponto.extend(coordenada(-2)?);
+    ponto.extend(coordenada(-3)?);
+    Some(ponto)
+}
+
 /// Cria uma passkey nova.
 pub async fn registar(
     rp_id: &str,
@@ -283,17 +323,7 @@ pub async fn registar(
     let chave_publica = crate::cripto::spki(&crate::cripto::ler_ponto(&ponto)?);
 
     let dados_autenticador = resposta.auth_data.to_vec();
-    // As chaves de texto pela ordem canónica do CTAP2: tamanho e depois ordem lexical.
-    let atestacao = ciborium::Value::Map(vec![
-        ("fmt".into(), "none".into()),
-        ("attStmt".into(), ciborium::Value::Map(Vec::new())),
-        (
-            "authData".into(),
-            ciborium::Value::Bytes(dados_autenticador.clone()),
-        ),
-    ]);
-    let mut objeto_atestacao = Vec::new();
-    ciborium::into_writer(&atestacao, &mut objeto_atestacao).expect("CBOR");
+    let objeto_atestacao = objeto_atestacao_none(&dados_autenticador);
 
     Ok(Registo {
         id_credencial: passkey.credential_id.to_vec(),
@@ -302,4 +332,50 @@ pub async fn registar(
         objeto_atestacao,
         chave_publica,
     })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn id_da_credencial_e_objeto_de_atestacao() {
+        // resumo do rp_id, flags, contador e AAGUID; o id [1, 2, 3]; e o início de uma chave COSE
+        let mut dados = vec![7u8; 32];
+        dados.extend([0x45, 0, 0, 0, 0]);
+        dados.extend([9u8; 16]);
+        dados.extend([0, 3, 1, 2, 3, 0xa5]);
+        assert_eq!(id_credencial_de(&dados), Some(vec![1, 2, 3]));
+        assert_eq!(id_credencial_de(&dados[..56]), None);
+        assert_eq!(id_credencial_de(&[0u8; 10]), None);
+
+        let objeto: ciborium::Value = ciborium::from_reader(objeto_atestacao_none(&dados).as_slice()).unwrap();
+        let mapa = objeto.as_map().unwrap();
+        let chaves: Vec<&str> = mapa.iter().map(|(k, _)| k.as_text().unwrap()).collect();
+        assert_eq!(chaves, ["fmt", "attStmt", "authData"]);
+        assert_eq!(mapa[0].1.as_text(), Some("none"));
+        assert_eq!(mapa[1].1.as_map().map(Vec::len), Some(0));
+        assert_eq!(mapa[2].1.as_bytes(), Some(&dados));
+    }
+
+    #[test]
+    fn ponto_publico_da_chave_cose() {
+        let mut dados = vec![7u8; 32];
+        dados.extend([0x45, 0, 0, 0, 0]);
+        dados.extend([9u8; 16]);
+        dados.extend([0, 2, 1, 2]);
+        let cose = ciborium::Value::Map(vec![
+            (1.into(), 2.into()),
+            (3.into(), (-7).into()),
+            ((-1).into(), 1.into()),
+            ((-2).into(), ciborium::Value::Bytes(vec![0xaa; 32])),
+            ((-3).into(), ciborium::Value::Bytes(vec![0xbb; 32])),
+        ]);
+        ciborium::into_writer(&cose, &mut dados).unwrap();
+        let mut esperado = vec![0x04];
+        esperado.extend([0xaa; 32]);
+        esperado.extend([0xbb; 32]);
+        assert_eq!(ponto_publico_de(&dados), Some(esperado));
+        assert_eq!(ponto_publico_de(&dados[..60]), None);
+    }
 }

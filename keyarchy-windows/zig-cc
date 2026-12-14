@@ -12,6 +12,9 @@ for arg; do
         -lsynchronization) set -- "$@" -lapi-ms-win-core-synch-l1-2-0 ;;
         # o rustc pede assim a libunwind ao clang, o que o zig não aceita: -lunwind
         --unwindlib=*) set -- "$@" -lunwind ;;
+        # a lista do que uma DLL exporta (o sk_* do middleware do ssh): o zig quer o .def como
+        # ficheiro de entrada, não como opção do ligador
+        -Wl,*.def) set -- "$@" "${arg#-Wl,}" ;;
         *) set -- "$@" "$arg" ;;
     esac
 done
