@@ -107,9 +107,11 @@ esta página», pede a palavra-passe do site, que é o browser que diz; o telem�
 aprova, e a extensão preenche. Se já se entrou à mão nesse site, repete o gesto dessa vez (o mesmo
 botão, ou o Enter, guardado no serviço com a palavra-passe), para ela ficar o menos tempo possível
 na página; se 5 s depois ela continuar no campo, apaga-a e esquece o gesto, e a entrada manual
-seguinte ensina-o de novo. Ao submeter uma palavra-passe nova, a janela da extensão pergunta se se
-guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>` importa exportações do
-Bitwarden, do Chrome e do Firefox.
+seguinte ensina-o de novo. Os teclados virtuais numéricos dos bancos (dez botões com um algarismo
+cada, baralhados) também contam: o PIN é a sequência dos algarismos em que se carregou, e
+preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe nova, a janela da
+extensão pergunta se se guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>`
+importa exportações do Bitwarden, do Chrome e do Firefox.
 
 ### Windows
 

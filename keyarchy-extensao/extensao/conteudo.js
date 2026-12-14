@@ -2,7 +2,8 @@
 // ou pelo atalho do browser) e repara nas que se submetem, para o fundo as oferecer para guardar.
 // Depois de preencher, entra como se entrou da última vez à mão neste site: carrega no mesmo botão,
 // ou faz o que o Enter faz. Sem gesto aprendido, ou sem um botão igual, só preenche, e o cursor
-// fica na palavra-passe.
+// fica na palavra-passe. O segredo pode estar num campo de palavra-passe ou num teclado virtual
+// numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
@@ -37,7 +38,7 @@
 
   // O gesto de entrar: o botão em que se carregou, descrito do mais firme para o mais fraco, nunca
   // pela posição na página. Um id com números compridos ou dois pontos é gerado e muda.
-  const BOTOES = 'button, input[type="submit"], input[type="image"], [role="button"]';
+  const BOTOES = 'button, input[type="submit"], input[type="button"], input[type="image"], [role="button"]';
   const textoDe = (b) => (b.innerText || b.value || "").trim().replace(/\s+/g, " ").slice(0, 80);
   const naSenha = (el) => el.type === "password" || Boolean(el.form && el.form.querySelector('input[type="password"]'));
   function descrever(botao) {
@@ -47,10 +48,10 @@
     return { botao: { id, nome, texto: textoDe(botao), rotulo } };
   }
 
-  // O botão aprendido, no formulário da palavra-passe: o primeiro critério que aparece decide, e
-  // dois botões iguais é não saber.
-  function encontrar(senha, g) {
-    const botoes = [...(senha.form || document).querySelectorAll(BOTOES)].filter(visivel);
+  // O botão aprendido, no formulário do segredo: o primeiro critério que aparece decide, e dois
+  // botões iguais é não saber.
+  function encontrar(raiz, g) {
+    const botoes = [...raiz.querySelectorAll(BOTOES)].filter(visivel);
     const criterios = [
       g.id && ((b) => b.id === g.id),
       g.nome && ((b) => b.getAttribute("name") === g.nome),
@@ -80,37 +81,112 @@
     if (f.method === "get" && f.querySelector('input[type="password"]')) e.preventDefault();
   });
 
-  // Espera que a página registe os valores, repete o gesto e, se 5 s depois a palavra-passe
-  // continuar à vista no mesmo campo, a entrada falhou: apaga-a e o fundo esquece o gesto.
+  // Teclado virtual numérico: num formulário sem palavra-passe, dez botões visíveis com um só
+  // algarismo cada, de 0 a 9 uma vez cada (os bancos baralham-nos). O PIN é a sequência dos
+  // algarismos em que se carregou, e preenche-se carregando nos botões pelo algarismo, nunca pela
+  // posição. Com os algarismos escondidos (modo de privacidade) deixa de ser um teclado que se leia.
+  const LIMPAR = /limpar|apagar|corrigir|clear/i;
+  const SAIR = /voltar|cancelar|sair|back|cancel/i;
+  const nomesDe = (b) => [textoDe(b), b.id, b.getAttribute("name"), b.getAttribute("aria-label")].join(" ");
+  function teclados() {
+    const res = [];
+    for (const form of document.forms) {
+      if (form.querySelector('input[type="password"]')) continue;
+      const teclas = [...form.querySelectorAll(BOTOES)].filter((b) => visivel(b) && /^\d$/.test(textoDe(b)));
+      if (teclas.length === 10 && new Set(teclas.map(textoDe)).size === 10) res.push({ form, teclas });
+    }
+    return res;
+  }
+  const tecladoDe = (el) => teclados().find((t) => t.form.contains(el));
+  const contaDoTeclado = (form) =>
+    [...form.querySelectorAll("input")].find((i) => (deTexto(i) || i.type === "number") && visivel(i)) || null;
+
+  // O sítio do segredo, para a entrada automática: se ficou lá, se continua à vista e como se apaga.
+  function alvoCampo(senha, valor) {
+    return {
+      raiz: senha.form || document,
+      form: senha.form,
+      ficou: () => senha.isConnected && senha.value === valor,
+      aVista: () => senha.isConnected && visivel(senha) && senha.value === valor,
+      apagar: () => escrever(senha, ""),
+    };
+  }
+  function alvoTeclado(t) {
+    return {
+      raiz: t.form,
+      form: null,
+      ficou: () => t.form.isConnected,
+      aVista: () => teclados().some((x) => x.form === t.form),
+      apagar: () => {
+        const limpar = [...t.form.querySelectorAll(BOTOES)].find((b) => visivel(b) && LIMPAR.test(nomesDe(b)));
+        if (limpar) limpar.click();
+      },
+    };
+  }
+
+  // Espera que a página registe os valores, repete o gesto e, se 5 s depois o segredo continuar à
+  // vista, a entrada falhou: apaga-o e o fundo esquece o gesto. Num teclado só há o gesto do botão:
+  // o «Enter» dele seria a primeira tecla. Um botão de entrar desligado (há páginas que só o ligam
+  // depois de aceitarem o segredo) espera-se até 3 s; se continuar desligado, a pessoa continua.
   const esperar = (ms) => new Promise((p) => setTimeout(p, ms));
-  async function entrar(senha, valor, gesto) {
+  async function entrar(alvo, gesto) {
     await esperar(300);
-    if (!senha.isConnected || senha.value !== valor) return;
+    if (!alvo.ficou()) return;
     let carregar = null;
     if (gesto.botao) {
-      const b = encontrar(senha, gesto.botao);
-      if (b) carregar = () => b.click();
-    } else if (gesto.enter && senha.form) {
-      carregar = enterEm(senha.form);
+      let b = encontrar(alvo.raiz, gesto.botao);
+      for (let i = 0; b && b.disabled && i < 15; i++) {
+        await esperar(200);
+        b = encontrar(alvo.raiz, gesto.botao);
+      }
+      if (b && !b.disabled) carregar = () => b.click();
+    } else if (gesto.enter && alvo.form) {
+      carregar = enterEm(alvo.form);
     }
     if (!carregar) return;
     travarAte = Date.now() + 2000;
     carregar();
     await esperar(5000);
-    if (senha.isConnected && visivel(senha) && senha.value === valor) {
-      escrever(senha, "");
+    if (alvo.aVista()) {
+      alvo.apagar();
       api.runtime.sendMessage({ tipo: "falhou" });
     }
   }
 
+  // A conta no campo de texto do formulário e o PIN tecla a tecla, procurando cada algarismo de novo
+  // (há teclados que se baralham a cada tecla). Cada tecla leva mousedown, mouseup e click: há
+  // teclados que leem o algarismo no mouseup (o do Novo Banco) e outros no clique. Sem a tecla de um
+  // algarismo, para aí.
+  async function preencherTeclado(t, r) {
+    const conta = contaDoTeclado(t.form);
+    if (conta && r.utilizador) escrever(conta, r.utilizador);
+    for (const algarismo of r.palavra_passe) {
+      const atual = teclados().find((x) => x.form === t.form);
+      const tecla = atual && atual.teclas.find((b) => textoDe(b) === algarismo);
+      if (!tecla) return;
+      for (const tipo of ["mousedown", "mouseup"]) {
+        tecla.dispatchEvent(new MouseEvent(tipo, { bubbles: true, cancelable: true, view: window }));
+      }
+      tecla.click();
+      await esperar(150);
+    }
+    if (r.gesto) entrar(alvoTeclado(t), r.gesto);
+  }
+
   let aPreencher = false;
+  const temSegredo = () => senhas().length > 0 || teclados().length > 0;
   async function preencher() {
-    if (aPreencher || !senhas().length) return;
+    if (aPreencher || !temSegredo()) return;
     aPreencher = true;
     try {
-      // O fundo pede ao Passarchy; o telemóvel escolhe a conta e aprova.
+      // O fundo pede ao Keyarchy; o telemóvel escolhe a conta e aprova.
       const r = await api.runtime.sendMessage({ tipo: "preencher" });
       if (!r || r.erro) return;
+      const teclado = senhas().length ? null : teclados()[0];
+      if (teclado) {
+        await preencherTeclado(teclado, r);
+        return;
+      }
       const s = senhas();
       const senha = s.find((x) => x === document.activeElement) || s[0];
       if (!senha) return;
@@ -118,7 +194,7 @@
       if (conta && r.utilizador) escrever(conta, r.utilizador);
       escrever(senha, r.palavra_passe);
       senha.focus();
-      if (r.gesto) entrar(senha, r.palavra_passe, r.gesto);
+      if (r.gesto) entrar(alvoCampo(senha, r.palavra_passe), r.gesto);
     } finally {
       aPreencher = false;
     }
@@ -139,10 +215,10 @@
   // e dos frames com palavra-passe.
   api.runtime.onMessage.addListener((m, _remetente, responder) => {
     if (m.tipo === "esquecer-gesto") {
-      if (window === window.top || senhas().length) api.runtime.sendMessage({ tipo: "esquecer-gesto" });
+      if (window === window.top || temSegredo()) api.runtime.sendMessage({ tipo: "esquecer-gesto" });
       return;
     }
-    if (m.tipo !== "atalho" || !senhas().length) return;
+    if (m.tipo !== "atalho" || !temSegredo()) return;
     preencher();
     responder(true);
   });
@@ -175,7 +251,68 @@
       gesto,
     });
   }
-  document.addEventListener("submit", () => reparar(null), true);
+  // O PIN de cada teclado, só das teclas em que a pessoa carregou, com a conta desse momento. Fica
+  // guardado pelo formulário, e não pelo teclado: há páginas que o escondem ao fim do PIN e mostram o
+  // botão de entrar noutro sítio (o Novo Banco). Lê-se no mouseup, antes da página (que pode mudar
+  // as teclas), e no clique só se não houve mouseup. O «Limpar» recomeça-o e o «Voltar» deita-o fora;
+  // submete-se com outro botão do formulário (é o gesto que se aprende), com o submit, ou, se a
+  // página o submeter sozinha (form.submit() não avisa ninguém), ao sair dela.
+  const digitado = new Map();
+  const formDe = (el) => el.form || el.closest("form");
+  let premida = null;
+  function juntar(form, tecla) {
+    const antes = digitado.get(form) || { pin: "", conta: "" };
+    const conta = contaDoTeclado(form);
+    digitado.set(form, { pin: antes.pin + textoDe(tecla), conta: conta && conta.value ? conta.value : antes.conta });
+  }
+  function submeterTeclado(form, gesto) {
+    const d = digitado.get(form);
+    if (!d || !d.pin) return;
+    digitado.delete(form);
+    api.runtime.sendMessage({ tipo: "submetida", utilizador: d.conta, palavra_passe: d.pin, gesto });
+  }
+  // Um botão no formulário de um teclado (à vista, ou com um PIN começado): devolve se tratou dele.
+  function noTeclado(botao, pessoa, clique) {
+    const t = tecladoDe(botao);
+    const form = t ? t.form : formDe(botao);
+    if (!t && !(form && digitado.has(form))) return false;
+    if (t && t.teclas.includes(botao)) {
+      const lida = premida && premida.tecla === botao && Date.now() - premida.quando < 1000;
+      if (pessoa && (!clique || !lida)) juntar(form, botao);
+      if (pessoa && !clique) premida = { tecla: botao, quando: Date.now() };
+      return true;
+    }
+    // Uma tecla com o teclado já escondido (o clique da última, no Novo Banco) não submete nada.
+    if (/^\d$/.test(textoDe(botao))) return true;
+    if (LIMPAR.test(nomesDe(botao)) || SAIR.test(nomesDe(botao))) {
+      if (pessoa) digitado.delete(form);
+      return true;
+    }
+    if (clique) submeterTeclado(form, pessoa ? descrever(botao) : null);
+    return true;
+  }
+  window.addEventListener("pagehide", () => {
+    for (const form of [...digitado.keys()]) submeterTeclado(form, null);
+  });
+  document.addEventListener(
+    "mouseup",
+    (e) => {
+      const botao = e.isTrusted && e.target instanceof Element && e.target.closest(BOTOES);
+      if (botao) noTeclado(botao, true, false);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    "submit",
+    (e) => {
+      const form = e.target;
+      const t = form instanceof HTMLFormElement && teclados().find((x) => x.form === form);
+      if (!t && !digitado.has(form)) return reparar(null);
+      if (!t || !t.teclas.includes(e.submitter)) submeterTeclado(form, null);
+    },
+    true,
+  );
   document.addEventListener(
     "keydown",
     (e) => {
@@ -188,7 +325,7 @@
     "click",
     (e) => {
       const botao = e.target instanceof Element && e.target.closest(BOTOES);
-      if (botao) reparar(botao, e.isTrusted ? descrever(botao) : null);
+      if (botao && !noTeclado(botao, e.isTrusted, true)) reparar(botao, e.isTrusted ? descrever(botao) : null);
     },
     true,
   );
