@@ -12,11 +12,14 @@ if [ "${1:-}" = auth ] && [ "${2:-}" = status ]; then
     echo "github.com: o token do gh está no Keyarchy; cada comando gh pede aprovação no telemóvel (GH_TOKEN)."
     exit 0
 fi
-# O Claude Code pergunta sozinho pelo estado dos pull requests com estes campos: falha sem pedir
-# aprovação (para ele, é não haver pull request).
+# O Claude Code pergunta sozinho pelo estado dos pull requests com estes campos, e pelo do ramo
+# (`--json url`) depois de um push: falha sem pedir aprovação (para ele, é não haver pull request).
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    previous=""
     for arg in "$@"; do
         [ "$arg" = "number,title,state,isDraft,statusCheckRollup,reviewDecision,additions,deletions" ] && exit 1
+        [ "$previous" = "--json" ] && [ "$arg" = url ] && exit 1
+        previous=$arg
     done
 fi
 exec "${KEYARCHY:-$HOME/.local/lib/passarchy/keyarchy}" correr --site https://api.github.com --variavel GH_TOKEN -- "$GH" "$@"
