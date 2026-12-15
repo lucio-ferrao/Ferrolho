@@ -40,6 +40,7 @@ object Pedidos {
                 linhas += linhasContexto(p)
             }
             "apagar-palavra-passe" -> linhas += listOf("apagar-palavra-passe", p.getString("palavra_passe"))
+            "guardar-otp" -> linhas += listOf("guardar-otp", p.getString("palavra_passe"))
             else -> error("tipo de pedido desconhecido")
         }
         return linhas.joinToString("\n").toByteArray()
@@ -113,6 +114,7 @@ object Pedidos {
         }
         "preencher" -> "Preencher a palavra-passe de ${site(p.optString("site"))}"
         "apagar-palavra-passe" -> "Apagar a palavra-passe de ${site(p.optString("site"))}"
+        "guardar-otp" -> "Guardar o código OTP de ${site(p.optString("site"))}"
         else -> "Pedido pendente"
     }
 
@@ -149,7 +151,7 @@ object Pedidos {
                     "${contas?.length() ?: 0} contas · $pedido"
                 }
             }
-            "apagar-palavra-passe" -> "conta ${contaPalavraPasse(p)} · $pedido"
+            "apagar-palavra-passe", "guardar-otp" -> "conta ${contaPalavraPasse(p)} · $pedido"
             else -> ""
         }
     }
@@ -200,14 +202,18 @@ object Pedidos {
             "ver-historico" -> Partes("Ver o histórico", p.optString("alvo"), null, null, null)
             "guardar-palavras-passe" -> {
                 val entradas = p.optJSONArray("entradas") ?: JSONArray()
+                // A palavra-passe nova vem com uma chave nova: o OTP da que substitui perde-se.
+                val semOtp = (0 until entradas.length()).count { entradas.getJSONObject(it).optBoolean("perde_otp") }
                 if (entradas.length() == 1) {
                     val e = entradas.getJSONObject(0)
-                    Partes("Guardar a palavra-passe de", site(e.optString("site")), contaPalavraPasse(e), null, null)
+                    val aviso = if (semOtp > 0) "Perde o código OTP guardado: volta a lê-lo depois." else null
+                    Partes("Guardar a palavra-passe de", site(e.optString("site")), contaPalavraPasse(e), null, aviso)
                 } else {
                     // Os sites da importação, até 8.
                     val sites = (0 until entradas.length()).map { site(entradas.getJSONObject(it).optString("site")) }.distinct()
                     val mais = if (sites.size > 8) "\ne mais ${sites.size - 8} sites" else ""
-                    Partes("Importar", "${entradas.length()} palavras-passe", null, null, sites.take(8).joinToString("\n") + mais)
+                    val aviso = if (semOtp > 0) "\n$semOtp perdem o código OTP guardado" else ""
+                    Partes("Importar", "${entradas.length()} palavras-passe", null, null, sites.take(8).joinToString("\n") + mais + aviso)
                 }
             }
             "preencher" -> {
@@ -216,6 +222,7 @@ object Pedidos {
                 Partes("Preencher a palavra-passe de", site(p.optString("site")), uma?.let(::contaPalavraPasse), null, null)
             }
             "apagar-palavra-passe" -> Partes("Apagar a palavra-passe de", site(p.optString("site")), contaPalavraPasse(p), null, null)
+            "guardar-otp" -> Partes("Guardar o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             else -> Partes("Pedido", p.optString("tipo"), null, null, null)
         }
     }

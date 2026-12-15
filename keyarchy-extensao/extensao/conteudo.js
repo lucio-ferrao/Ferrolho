@@ -3,7 +3,9 @@
 // Depois de preencher, entra como se entrou da última vez à mão neste site: carrega no mesmo botão,
 // ou faz o que o Enter faz. Sem gesto aprendido, ou sem um botão igual, só preenche, e o cursor
 // fica na palavra-passe. O segredo pode estar num campo de palavra-passe ou num teclado virtual
-// numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões.
+// numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões. Se a entrada tiver
+// OTP, o código vem com a palavra-passe e vai para o campo do código: o desta página, ou o da página
+// seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede-o.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
@@ -173,8 +175,55 @@
     if (r.gesto) entrar(alvoTeclado(t), r.gesto);
   }
 
+  // O campo do código do OTP: o marcado como tal, ou o único campo curto de texto ou de algarismos
+  // com nome de código. Um código que se lê no ecrã (captcha) ou uma morada não são OTP.
+  const OTP = /otp|2fa|mfa|totp|one.?time|token|c[oó]digo|code|verifica/i;
+  const NAO_OTP = /captcha|postal|zip|promo|cup[aã]o|coupon|country|pa[ií]s/i;
+  function campoOtp() {
+    const campos = [...document.querySelectorAll("input")].filter(
+      (i) =>
+        ["text", "tel", "number"].includes(i.type) &&
+        visivel(i) &&
+        !i.disabled &&
+        !i.readOnly &&
+        !/username|email/.test(i.autocomplete),
+    );
+    const marcado = campos.find((i) => i.autocomplete === "one-time-code");
+    if (marcado) return marcado;
+    const nomes = (i) =>
+      [i.name, i.id, i.placeholder, i.getAttribute("aria-label"), ...[...(i.labels || [])].map((l) => l.textContent)].join(" ");
+    const r = campos.filter(
+      (i) => (i.maxLength < 0 || (i.maxLength >= 6 && i.maxLength <= 10)) && OTP.test(nomes(i)) && !NAO_OTP.test(nomes(i)),
+    );
+    return r.length === 1 ? r[0] : null;
+  }
+
+  // Preenche o código no campo do OTP, se o houver e estiver vazio; devolve se o fez.
+  function porOtp(codigo) {
+    const campo = campoOtp();
+    if (!campo || campo.value) return false;
+    escrever(campo, codigo);
+    campo.focus();
+    api.runtime.sendMessage({ tipo: "otp-usado" });
+    return true;
+  }
+
+  // Espera pelo campo do OTP até `ate`: numa página que muda sem se recarregar, aparece depois.
+  function vigiarOtp(codigo, ate) {
+    if (porOtp(codigo)) return;
+    const vigia = setInterval(() => {
+      if (porOtp(codigo) || Date.now() > ate) clearInterval(vigia);
+    }, 250);
+  }
+
+  // Ao abrir a página: o código que ficou da palavra-passe preenchida na anterior.
+  api.runtime
+    .sendMessage({ tipo: "otp" })
+    .then((o) => o && vigiarOtp(o.codigo, o.ate))
+    .catch(() => {});
+
   let aPreencher = false;
-  const temSegredo = () => senhas().length > 0 || teclados().length > 0;
+  const temSegredo = () => senhas().length > 0 || teclados().length > 0 || Boolean(campoOtp());
   async function preencher() {
     if (aPreencher || !temSegredo()) return;
     aPreencher = true;
@@ -182,9 +231,18 @@
       // O fundo pede ao Keyarchy; o telemóvel escolhe a conta e aprova.
       const r = await api.runtime.sendMessage({ tipo: "preencher" });
       if (!r || r.erro) return;
+      // Só o campo do código: a página do OTP, depois da palavra-passe.
+      if (!senhas().length && !teclados().length) {
+        if (r.codigo) porOtp(r.codigo);
+        return;
+      }
+      // O código do OTP, depois da conta e do segredo (um campo da conta pode chamar-se «código»):
+      // nesta página, antes de o gesto entrar, ou na que aparecer a seguir.
+      const otp = () => r.codigo && vigiarOtp(r.codigo, Date.now() + 30 * 1000);
       const teclado = senhas().length ? null : teclados()[0];
       if (teclado) {
         await preencherTeclado(teclado, r);
+        otp();
         return;
       }
       const s = senhas();
@@ -194,6 +252,7 @@
       if (conta && r.utilizador) escrever(conta, r.utilizador);
       escrever(senha, r.palavra_passe);
       senha.focus();
+      otp();
       if (r.gesto) entrar(alvoCampo(senha, r.palavra_passe), r.gesto);
     } finally {
       aPreencher = false;

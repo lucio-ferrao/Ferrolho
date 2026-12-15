@@ -144,6 +144,10 @@ pub struct PalavraPasseGuardada {
     pub segredo: String,
     /// As cópias da chave desta entrada.
     pub copias: Vec<Copia>,
+    /// O segredo do OTP (TOTP) desta entrada, cifrado com a chave dela, como a palavra-passe. O
+    /// serviço calcula o código quando um preenchimento é aprovado, e só o código sai daqui.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub otp: Option<String>,
     /// O gesto de entrar aprendido no browser. Não é segredo: fica fora da cifra, e o browser
     /// muda-o sem aprovação.
     #[serde(default, skip_serializing_if = "Option::is_none")]

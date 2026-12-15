@@ -16,7 +16,10 @@ use keyarchy_servico::{
     Servico, api, b64, cripto, de_b64,
     ficheiro::{Ficheiro, Identidade},
     hex, iniciar,
-    servico::{Avisador, Aviso, EntradaPalavraPasse, mensagem_registo, resumo_entradas, rotulo_preenchimento},
+    servico::{
+        Avisador, Aviso, EntradaPalavraPasse, codigo_otp, ler_otp, mensagem_registo, resumo_entradas, rotulo_codigo_otp,
+        rotulo_preenchimento,
+    },
     tls,
 };
 use serde_json::{Value, json};
@@ -253,6 +256,7 @@ impl Telemovel {
                 l.extend(p["contexto"].as_array().into_iter().flatten().map(s));
             }
             "apagar-palavra-passe" => l.extend(["apagar-palavra-passe".into(), s(&p["palavra_passe"])]),
+            "guardar-otp" => l.extend(["guardar-otp".into(), s(&p["palavra_passe"])]),
             t => panic!("tipo {t}"),
         }
         l.join("\n").into_bytes()
@@ -1078,6 +1082,45 @@ async fn palavras_passe() {
         assert_eq!(codigo, 400, "{mau}");
     }
 
+    // OTP: o telemóvel junta-o à entrada, abrindo a mesma cópia que o preencher abre; cada
+    // preenchimento traz o código desse momento, selado, e o segredo não sai do serviço.
+    let github_id = |l: &Value| -> Value {
+        l.as_array().unwrap().iter().find(|p| p["site"] == "https://github.com").unwrap()["id"].clone()
+    };
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    let id_github = github_id(&lista);
+    assert!(lista.as_array().unwrap().iter().all(|p| p["otp"].is_null()));
+    for mau in ["otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "nao e base32!"] {
+        let corpo = json!({ "palavra_passe": id_github, "otp": mau });
+        let (codigo, _) = tc.pedir("POST", "/pedidos/guardar-otp", Some(corpo)).await.unwrap();
+        assert_eq!(codigo, 400, "{mau}");
+    }
+    let uri = "otpauth://totp/GitHub:ana?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub";
+    let r = pedir_ok(&tc, "POST", "/pedidos/guardar-otp", Some(json!({ "palavra_passe": id_github, "otp": uri }))).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{id}"), None).await;
+    assert!(!p.to_string().contains("GEZDGNBV"), "o segredo apareceu no pedido: {p}");
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    assert!(lista.as_array().unwrap().iter().any(|p| p["site"] == "https://github.com" && p["otp"] == true));
+    let otp = ler_otp(uri).unwrap();
+    let codigo_atual = async |tel: &Telemovel| -> (String, String, String) {
+        let (temporaria, publica) = cripto::par_novo();
+        let antes = codigo_otp(&otp, keyarchy_servico::agora());
+        let r = pedir_ok(&c, "POST", "/pedidos/preencher", Some(json!({ "endereco": "https://github.com", "chave": publica }))).await;
+        let id = r["pedido"].as_str().unwrap().to_string();
+        let (codigo, a) = tel.aprovar(&l, &id).await;
+        assert_eq!(codigo, 200, "{a}");
+        let r = resultado(&c, &id).await;
+        let selado: cripto::Selado = serde_json::from_value(r["resultado"]["codigo"].clone()).unwrap();
+        let aberto = cripto::abrir_selado(&temporaria, &selado, &rotulo_codigo_otp(&publica)).unwrap();
+        let depois = codigo_otp(&otp, keyarchy_servico::agora());
+        (String::from_utf8(aberto.to_vec()).unwrap(), antes, depois)
+    };
+    let (codigo, antes, depois) = codigo_atual(&tel).await;
+    assert!(codigo == antes || codigo == depois, "{codigo} não é {antes} nem {depois}");
+
     // Um telemóvel novo fica com cópia; revogado, as chaves mudam e o outro continua a abrir.
     let tel2 = Telemovel::novo("tablet");
     let id2 = registar_telemovel(&l, &pc, &tel2, Aprovador::Telemovel(&tel)).await;
@@ -1086,6 +1129,22 @@ async fn palavras_passe() {
     let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
     assert_eq!(codigo, 200, "{a}");
     assert_eq!(preencher(&l, &pc, &tel, "https://github.com").await.0, "nova ç");
+    // O OTP passou para as chaves novas.
+    let (codigo, antes, depois) = codigo_atual(&tel).await;
+    assert!(codigo == antes || codigo == depois, "{codigo} não é {antes} nem {depois}");
+
+    // Guardar outra palavra-passe na entrada tira-lhe o OTP, e o telemóvel sabe-o antes de aprovar.
+    let entradas = json!({ "entradas": [{ "endereco": "https://github.com", "utilizador": "ana", "segredo": "nova ç" }] });
+    let r = pedir_ok(&c, "POST", "/pedidos/guardar-palavras-passe", Some(entradas)).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{id}"), None).await;
+    assert_eq!(p["entradas"][0]["perde_otp"], true);
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    assert!(lista.as_array().unwrap().iter().all(|p| p["otp"].is_null()));
+    let (_, r) = preencher(&l, &pc, &tel, "https://github.com").await;
+    assert!(r["codigo"].is_null());
 
     // Apagar.
     let github = lista.as_array().unwrap().iter().find(|p| p["site"] == "https://github.com").unwrap();

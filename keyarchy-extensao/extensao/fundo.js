@@ -3,6 +3,7 @@
 // no disco) a palavra-passe submetida até se decidir na janelinha, e abre-a para perguntar. A
 // memória de sessão não é legível pelas páginas. O gesto de entrar (o botão em que se carregou à
 // mão, ou o Enter) fica no serviço, com a palavra-passe: aprende-se e esquece-se sem aprovação.
+// O código do OTP que vem com a palavra-passe fica aqui 30 s, para a página seguinte do site.
 
 // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
 const api = globalThis.browser ?? globalThis.chrome;
@@ -10,6 +11,7 @@ const NATIVO = "org.ferrao.passarchy";
 // O tempo da pergunta de guardar, e o da conta de um primeiro passo e da palavra-passe preenchida.
 const PRAZO = 5 * 60 * 1000;
 const LEMBRAR = 10 * 60 * 1000;
+const PRAZO_OTP = 30 * 1000;
 
 const sessao = api.storage.session;
 const origem = (url) => {
@@ -58,12 +60,30 @@ async function preencher(site, url) {
     await estado(`Não preenchido: ${explicar(r.erro)}.`, r.erro === "sem-conta" ? "" : "!");
     return { erro: r.erro };
   }
-  await estado(`Preenchido em ${semEsquema(site)}.`, "");
+  await estado(`Preenchido em ${semEsquema(site)}${r.codigo ? ", com o código OTP" : ""}.`, "");
+  if (r.codigo) {
+    const { otps = {} } = await sessao.get("otps");
+    otps[site] = { codigo: r.codigo, ate: Date.now() + PRAZO_OTP };
+    await sessao.set({ otps });
+  }
   // A que se acabou de preencher não se oferece para guardar.
   const { preenchidas = {} } = await sessao.get("preenchidas");
   preenchidas[site] = { resumo: await resumo(r.palavra_passe), quando: Date.now(), utilizador: r.utilizador };
   await sessao.set({ preenchidas });
   return r;
+}
+
+// O código do OTP deste site, se ainda estiver no prazo.
+async function codigoOtp(site) {
+  const { otps = {} } = await sessao.get("otps");
+  const o = otps[site];
+  return o && Date.now() < o.ate ? o : null;
+}
+
+async function otpUsado(site) {
+  const { otps = {} } = await sessao.get("otps");
+  delete otps[site];
+  await sessao.set({ otps });
 }
 
 // Sem conta, o gesto de todas as contas do site.
@@ -136,6 +156,11 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
     preencher(site, sender.url).then(responder);
     return true;
   }
+  if (m.tipo === "otp") {
+    codigoOtp(site).then(responder);
+    return true;
+  }
+  if (m.tipo === "otp-usado") otpUsado(site);
   if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m, sender.tab);
   if (m.tipo === "falhou") falhou(site);
   if (m.tipo === "esquecer-gesto") gesto(site, null, null);

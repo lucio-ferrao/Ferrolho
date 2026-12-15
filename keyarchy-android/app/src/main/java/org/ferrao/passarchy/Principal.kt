@@ -44,6 +44,8 @@ class Principal : Activity() {
 
     /** O leitor de QR é desta app: tapá-la com ele não a tranca. */
     private var aLerQr = false
+    /** A palavra-passe a que vai o OTP do QR que se está a ler (sem ela, o QR é do Keyarchy). */
+    private var otpPara: JSONObject? = null
 
     override fun onCreate(estado: Bundle?) {
         super.onCreate(estado)
@@ -171,6 +173,11 @@ class Principal : Activity() {
             return
         }
         aLerQr = false
+        otpPara?.let { pp ->
+            otpPara = null
+            lido.contents?.let { guardarOtp(pp, it) }
+            return
+        }
         val uri = Uri.parse(lido.contents ?: return)
         when {
             uri.scheme != "passarchy" -> aviso("Este código QR não é do Keyarchy.")
@@ -497,7 +504,8 @@ class Principal : Activity() {
         for ((site, contas) in porSite) {
             caixa.subtitulo(site)
             for (pp in contas.sortedBy { Pedidos.contaPalavraPasse(it).lowercase() }) {
-                caixa.linha(Pedidos.contaPalavraPasse(pp), "alterada a ${data(pp.optLong("alterada"))}") {
+                val otp = if (pp.optBoolean("otp")) " · com OTP" else ""
+                caixa.linha(Pedidos.contaPalavraPasse(pp), "alterada a ${data(pp.optLong("alterada"))}$otp") {
                     dialogo?.dismiss()
                     pormenoresPalavraPasse(pp)
                 }
@@ -517,13 +525,74 @@ class Principal : Activity() {
             "Guardada a ${data(pp.optLong("criada"))}",
             "Alterada a ${data(pp.optLong("alterada"))}",
         )
-        AlertDialog.Builder(this)
+        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        caixa.texto(linhas.joinToString("\n"))
+        var dialogo: AlertDialog? = null
+        val otp = if (pp.optBoolean("otp")) "guardado · tocar para o substituir" else "ler o QR ou colar a chave"
+        caixa.linha("Código OTP", otp) {
+            dialogo?.dismiss()
+            pedirOtp(pp)
+        }
+        dialogo = AlertDialog.Builder(this)
             .setTitle(Pedidos.contaPalavraPasse(pp))
-            .setMessage(linhas.joinToString("\n"))
+            .setView(caixa)
             .setPositiveButton("Mostrar") { _, _ -> verPalavraPasse(pp) }
             .setNeutralButton("Fechar", null)
             .setNegativeButton("Apagar") { _, _ -> apagarPalavraPasse(pp) }
             .show()
+    }
+
+    /**
+     * O OTP (TOTP) de uma palavra-passe: o QR que o site mostra no PC ao ligar a autenticação em
+     * dois passos, ou a chave em texto (`otpauth://…` ou base32). O segredo vai para o serviço, que
+     * o cifra com a chave da entrada depois de o dedo a abrir.
+     */
+    private fun pedirOtp(pp: JSONObject) {
+        val campo = android.widget.EditText(this).apply {
+            hint = "chave ou otpauth://…"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+        val caixa = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(campo)
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("Código OTP de ${Pedidos.site(pp.optString("site"))}")
+            .setView(caixa)
+            .setPositiveButton("Guardar") { _, _ ->
+                val texto = campo.text.toString().trim()
+                if (texto.isNotEmpty()) guardarOtp(pp, texto)
+            }
+            .setNeutralButton("Ler QR") { _, _ ->
+                otpPara = pp
+                aLerQr = true
+                IntentIntegrator(this)
+                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                    .setPrompt("Aponta para o QR da autenticação em dois passos")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false)
+                    .initiateScan()
+            }
+            .setNegativeButton("Cancelar", null)
+            .create()
+        d.window?.setFlags(
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+        )
+        d.show()
+    }
+
+    private fun guardarOtp(pp: JSONObject, otp: String) {
+        val corpo = JSONObject().put("palavra_passe", pp.getString("id")).put("otp", otp)
+        decidirAqui({ ligacao.pedir("POST", "/pedidos/guardar-otp", corpo) }) {
+            aviso("Código OTP guardado.")
+            mostrar()
+        }
     }
 
     /**

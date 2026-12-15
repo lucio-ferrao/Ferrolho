@@ -5,8 +5,8 @@
 //! (little-endian) à frente, e a resposta vai da mesma forma no stdout, onde nada mais se escreve.
 //!
 //! - `{"acao":"preencher","endereco"}`: pede ao serviço a palavra-passe do site, entregue selada a
-//!   uma chave temporária deste processo, e devolve `{utilizador, palavra_passe, gesto}`, com o
-//!   gesto de entrar guardado com ela, se houver.
+//!   uma chave temporária deste processo, e devolve `{utilizador, palavra_passe, gesto, codigo}`,
+//!   com o gesto de entrar guardado com ela e o código do OTP deste momento, se houver.
 //! - `{"acao":"guardar","endereco","utilizador","palavra_passe","gesto"?}`: pede para a guardar.
 //! - `{"acao":"gesto","endereco","utilizador"?,"gesto"?}`: muda (ou, sem gesto, esquece) o gesto
 //!   de entrar das palavras-passe do site e da conta, sem aprovação; devolve `{mudadas}`.
@@ -15,7 +15,11 @@
 
 use std::io::{self, Read, Write};
 
-use keyarchy_servico::{cripto, servico::rotulo_preenchimento, tls};
+use keyarchy_servico::{
+    cripto,
+    servico::{rotulo_codigo_otp, rotulo_preenchimento},
+    tls,
+};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
@@ -65,12 +69,13 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
 async fn preencher(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
     let endereco = m["endereco"].as_str().ok_or("falta o endereço")?;
     let (r, palavra_passe) = abrir(c, endereco, None, &[]).await?;
-    Ok(json!({ "utilizador": r["utilizador"], "palavra_passe": *palavra_passe, "gesto": r["gesto"] }))
+    Ok(json!({ "utilizador": r["utilizador"], "palavra_passe": *palavra_passe, "gesto": r["gesto"], "codigo": r["codigo"] }))
 }
 
 /// Pede ao serviço a palavra-passe do site (com `alvo`, só a dessa conta), entregue selada a uma
-/// chave temporária deste processo, e devolve o resultado do pedido (a conta e o gesto de entrar)
-/// e a palavra-passe. O `contexto` (o comando que a vai usar) aparece no telemóvel.
+/// chave temporária deste processo, e devolve o resultado do pedido (a conta, o gesto de entrar e,
+/// em `codigo`, o código do OTP já aberto) e a palavra-passe. O `contexto` (o comando que a vai
+/// usar) aparece no telemóvel.
 pub async fn abrir(
     c: &tls::Cliente,
     endereco: &str,
@@ -86,7 +91,13 @@ pub async fn abrir(
         corpo["contexto"] = json!(contexto);
     }
     let id = criar(c, "/pedidos/preencher", corpo).await?;
-    let r = esperar(c, &id).await?;
+    let mut r = esperar(c, &id).await?;
+    if !r["codigo"].is_null() {
+        let selado: cripto::Selado =
+            serde_json::from_value(r["codigo"].clone()).map_err(|_| "o serviço entregou mal o código do OTP")?;
+        let codigo = cripto::abrir_selado(&temporaria, &selado, &rotulo_codigo_otp(&chave)).map_err(|e| e.to_string())?;
+        r["codigo"] = json!(String::from_utf8_lossy(&codigo));
+    }
     let entrega: cripto::Selado =
         serde_json::from_value(r["entrega"].clone()).map_err(|_| "o serviço não entregou a palavra-passe")?;
     let aberta = cripto::abrir_selado(&temporaria, &entrega, &rotulo_preenchimento(&chave)).map_err(|e| e.to_string())?;

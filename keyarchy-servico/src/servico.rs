@@ -105,6 +105,10 @@ pub struct EntradaPalavraPasse {
     /// O gesto de entrar, se o browser o aprendeu ao submeter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gesto: Option<Gesto>,
+    /// A entrada que esta substitui tem OTP, e perde-o: a palavra-passe nova vem com uma chave nova,
+    /// e o segredo do OTP estava cifrado com a antiga. O telemóvel avisa antes de aprovar.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub perde_otp: bool,
 }
 
 /// Uma conta que um preenchimento pode usar.
@@ -133,6 +137,9 @@ pub struct PalavraPassePublica {
     pub utilizador: String,
     pub criada: u64,
     pub alterada: u64,
+    /// Se a entrada tem OTP.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub otp: bool,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -191,6 +198,15 @@ pub enum Operacao {
         /// palavra-passe (`gh pr list`). Informativo, como o de uma entrada.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         contexto: Vec<String>,
+    },
+    /// Junta à palavra-passe `palavra_passe` o segredo de um OTP (TOTP), lido de um `otpauth://`
+    /// ou da chave em base32: o telemóvel abre a chave da entrada, que cifra o segredo.
+    GuardarOtp {
+        palavra_passe: String,
+        site: String,
+        utilizador: String,
+        #[serde(skip)]
+        otp: Option<Segredo>,
     },
     ApagarPalavraPasse {
         /// O id da palavra-passe (o pedido já tem um `id`).
@@ -335,6 +351,7 @@ pub fn mensagem_aprovacao(id: &str, operacao: &Operacao, complemento: Option<&st
         Operacao::ApagarPalavraPasse { palavra_passe, .. } => {
             linhas.extend(["apagar-palavra-passe".into(), palavra_passe.clone()])
         }
+        Operacao::GuardarOtp { palavra_passe, .. } => linhas.extend(["guardar-otp".into(), palavra_passe.clone()]),
         Operacao::VerHistorico { chave, filtro, .. } => linhas.extend([
             "ver-historico".into(),
             chave.clone(),
@@ -384,6 +401,93 @@ fn rotulo_copia_palavra_passe(p: &PalavraPasseGuardada, d: &Destino) -> String {
 /// O rótulo da palavra-passe entregue a quem pediu o preenchimento, preso à chave temporária dele.
 pub fn rotulo_preenchimento(chave: &str) -> String {
     format!("passarchy preencher v1\n{chave}")
+}
+
+/// O rótulo da selagem do código do OTP para `chave`, ao lado da palavra-passe.
+pub fn rotulo_codigo_otp(chave: &str) -> String {
+    format!("passarchy codigo otp v1\n{chave}")
+}
+
+fn rotulo_otp(p: &PalavraPasseGuardada) -> String {
+    format!("passarchy otp v1\n{}\n{}\n{}", p.id, p.site, p.utilizador)
+}
+
+/// Um OTP por tempo (TOTP, RFC 6238): o segredo e os parâmetros do `otpauth://`.
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Otp {
+    pub segredo: Vec<u8>,
+    pub algoritmo: String,
+    pub digitos: u32,
+    pub periodo: u64,
+}
+
+/// O segredo de um OTP, de um `otpauth://totp/…?secret=…` ou da chave em base32 (com espaços ou em
+/// minúsculas, como os sites a mostram), com os parâmetros habituais por omissão (SHA1, 6, 30 s).
+pub fn ler_otp(texto: &str) -> Result<Otp, Erro> {
+    let invalido = |m: &str| Erro::Invalido(format!("OTP: {m}"));
+    let t = texto.trim();
+    let (mut chave, mut algoritmo, mut digitos, mut periodo) = (t.to_string(), "SHA1".to_string(), 6, 30);
+    if let Some(resto) = t.strip_prefix("otpauth://") {
+        let (tipo, resto) = resto.split_once('/').ok_or_else(|| invalido("endereço otpauth mal formado"))?;
+        if !tipo.eq_ignore_ascii_case("totp") {
+            return Err(invalido("só os códigos por tempo (TOTP)"));
+        }
+        chave = String::new();
+        for par in resto.split_once('?').map_or("", |(_, q)| q).split('&') {
+            let (nome, valor) = par.split_once('=').unwrap_or((par, ""));
+            match nome.to_ascii_lowercase().as_str() {
+                "secret" => chave = valor.to_string(),
+                "algorithm" => algoritmo = valor.to_ascii_uppercase(),
+                "digits" => digitos = valor.parse().map_err(|_| invalido("digits"))?,
+                "period" => periodo = valor.parse().map_err(|_| invalido("period"))?,
+                _ => {}
+            }
+        }
+    }
+    let segredo = base32(&chave).ok_or_else(|| invalido("a chave não é base32"))?;
+    if !matches!(algoritmo.as_str(), "SHA1" | "SHA256" | "SHA512")
+        || !(6..=8).contains(&digitos)
+        || !(15..=300).contains(&periodo)
+        || !(10..=128).contains(&segredo.len())
+    {
+        return Err(invalido("algoritmo, algarismos, período ou tamanho da chave fora do habitual"));
+    }
+    Ok(Otp { segredo, algoritmo, digitos, periodo })
+}
+
+/// Base32 (RFC 4648), sem o `=` do fim e sem espaços; `None` se tiver outros caracteres.
+fn base32(texto: &str) -> Option<Vec<u8>> {
+    let (mut bits, mut n, mut saida) = (0u64, 0, Vec::new());
+    for c in texto.chars().filter(|c| !c.is_whitespace() && *c != '=' && *c != '-') {
+        let v = match c.to_ascii_uppercase() {
+            l @ 'A'..='Z' => l as u64 - 'A' as u64,
+            a @ '2'..='7' => a as u64 - '2' as u64 + 26,
+            _ => return None,
+        };
+        bits = (bits << 5) | v;
+        n += 5;
+        if n >= 8 {
+            n -= 8;
+            saida.push((bits >> n) as u8);
+            bits &= (1 << n) - 1;
+        }
+    }
+    (!saida.is_empty()).then_some(saida)
+}
+
+/// O código do OTP no instante `segundos` (desde 1970).
+pub fn codigo_otp(o: &Otp, segundos: u64) -> String {
+    use ring::hmac;
+    let algoritmo = match o.algoritmo.as_str() {
+        "SHA256" => hmac::HMAC_SHA256,
+        "SHA512" => hmac::HMAC_SHA512,
+        _ => hmac::HMAC_SHA1_FOR_LEGACY_USE_ONLY,
+    };
+    let h = hmac::sign(&hmac::Key::new(algoritmo, &o.segredo), &(segundos / o.periodo).to_be_bytes());
+    let h = h.as_ref();
+    let i = usize::from(h[h.len() - 1] & 0x0f);
+    let n = u32::from_be_bytes([h[i] & 0x7f, h[i + 1], h[i + 2], h[i + 3]]) % 10u32.pow(o.digitos);
+    format!("{n:0largura$}", largura = o.digitos as usize)
 }
 
 /// O resumo que o telemóvel assina para guardar palavras-passe: SHA-256 (base64url) de uma linha
@@ -588,12 +692,12 @@ fn trancar_palavra_passe(
     segredo: &[u8],
     aparelhos: &[Aparelho],
     mestra: &str,
-) -> Result<(), Erro> {
+) -> Result<Chave, Erro> {
     let k = cripto::chave_nova();
     p.segredo = b64(&cripto::cifrar(&k, segredo, rotulo_palavra_passe(p).as_bytes()));
     let copias = copias_de(&k, aparelhos, mestra, |d| rotulo_copia_palavra_passe(p, d))?;
     p.copias = copias;
-    Ok(())
+    Ok(k)
 }
 
 fn decifrar_palavra_passe(p: &PalavraPasseGuardada, k: &[u8; 32]) -> Result<Zeroizing<Vec<u8>>, Erro> {
@@ -1332,6 +1436,7 @@ impl Servico {
             Operacao::GuardarPalavrasPasse { .. } => "guardar-palavras-passe",
             Operacao::Preencher { .. } => "preencher",
             Operacao::ApagarPalavraPasse { .. } => "apagar-palavra-passe",
+            Operacao::GuardarOtp { .. } => "guardar-otp",
         };
         let (situacao, _) = watch::channel(Situacao::Pendente);
         i.pedidos.insert(
@@ -1483,7 +1588,7 @@ impl Servico {
             if gesto.as_ref().is_some_and(|g| !g.valido()) {
                 return Err(Erro::Invalido(format!("gesto de entrar inválido em {site}")));
             }
-            let e = EntradaPalavraPasse { site, utilizador, gesto };
+            let e = EntradaPalavraPasse { site, utilizador, gesto, perde_otp: false };
             match entradas.iter().position(|x| x.site == e.site && x.utilizador == e.utilizador) {
                 Some(n) => {
                     entradas[n] = e;
@@ -1497,6 +1602,13 @@ impl Servico {
         }
         let mut i = self.interior.lock().await;
         let origem = i.aparelho(quem)?.id.clone();
+        for e in &mut entradas {
+            e.perde_otp = i
+                .ficheiro
+                .palavras_passe
+                .iter()
+                .any(|q| q.site == e.site && q.utilizador == e.utilizador && q.otp.is_some());
+        }
         let operacao = Operacao::GuardarPalavrasPasse { entradas, segredos };
         Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
     }
@@ -1589,6 +1701,22 @@ impl Servico {
         Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
     }
 
+    /// Pede para juntar um OTP à palavra-passe `id`: `otp` é um `otpauth://totp/…` ou a chave em
+    /// base32, que se valida já aqui e fica só em memória até à aprovação.
+    pub async fn pedir_guardar_otp(&self, quem: &str, id: &str, otp: Segredo, prazo_ms: Option<u64>) -> Result<String, Erro> {
+        ler_otp(&otp.0)?;
+        let mut i = self.interior.lock().await;
+        let origem = i.aparelho(quem)?.id.clone();
+        let p = i.palavra_passe(id)?;
+        let operacao = Operacao::GuardarOtp {
+            palavra_passe: p.id.clone(),
+            site: p.site.clone(),
+            utilizador: p.utilizador.clone(),
+            otp: Some(otp),
+        };
+        Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
+    }
+
     /// As palavras-passe guardadas, sem elas; só os telemóveis as listam.
     pub async fn palavras_passe(&self, quem: &str) -> Result<Vec<PalavraPassePublica>, Erro> {
         let i = self.interior.lock().await;
@@ -1602,6 +1730,7 @@ impl Servico {
                 utilizador: p.utilizador.clone(),
                 criada: p.criada,
                 alterada: p.alterada,
+                otp: p.otp.is_some(),
             })
             .collect())
     }
@@ -1767,6 +1896,15 @@ impl Servico {
                     .ok_or_else(|| Erro::Proibido("este telemóvel não tem cópia desta palavra-passe".into()))?;
                 (Alvo::PalavraPasse(escolhida.to_string()), copia.clone())
             }
+            Operacao::GuardarOtp { palavra_passe, .. } => {
+                let p = i.palavra_passe(palavra_passe)?;
+                let copia = p
+                    .copias
+                    .iter()
+                    .find(|c| c.destino == destino)
+                    .ok_or_else(|| Erro::Proibido("este telemóvel não tem cópia desta palavra-passe".into()))?;
+                (Alvo::PalavraPasse(palavra_passe.clone()), copia.clone())
+            }
             Operacao::Registar { .. }
             | Operacao::ApagarPasskey { .. }
             | Operacao::Autorizar { .. }
@@ -1848,6 +1986,9 @@ impl Servico {
             Operacao::Preencher { .. } => {
                 let conta = id_credencial.ok_or_else(|| Erro::Invalido("falta a conta".into()))?;
                 abrir_x(Alvo::PalavraPasse(conta.to_string())).map(Abertura::PalavraPasse)
+            }
+            Operacao::GuardarOtp { palavra_passe, .. } => {
+                abrir_x(Alvo::PalavraPasse(palavra_passe.clone())).map(Abertura::PalavraPasse)
             }
             Operacao::Registar { .. }
             | Operacao::ApagarPasskey { .. }
@@ -2031,7 +2172,39 @@ impl Servico {
                     .map_err(|_| Erro::Proibido("a resposta não abre a cópia da palavra-passe".into()))?;
                 let segredo = decifrar_palavra_passe(p, &k)?;
                 let entrega = cripto::selar(&de_b64(chave)?, &rotulo_preenchimento(chave), &segredo)?;
-                Ok(json!({ "entrega": entrega, "site": p.site, "utilizador": p.utilizador, "gesto": p.gesto }))
+                // Com OTP, o código deste momento, selado como a palavra-passe; o segredo fica.
+                let codigo = match &p.otp {
+                    Some(cifrado) => {
+                        let o = cripto::decifrar(&k, &de_b64(cifrado)?, rotulo_otp(p).as_bytes())?;
+                        let o: Otp = serde_json::from_slice(&o).map_err(|e| Erro::Corrompido(e.to_string()))?;
+                        let c = codigo_otp(&o, agora());
+                        Some(cripto::selar(&de_b64(chave)?, &rotulo_codigo_otp(chave), c.as_bytes())?)
+                    }
+                    None => None,
+                };
+                Ok(json!({ "entrega": entrega, "codigo": codigo, "site": p.site, "utilizador": p.utilizador, "gesto": p.gesto }))
+            }
+            (Operacao::GuardarOtp { palavra_passe, otp, .. }, Abertura::PalavraPasse(x)) => {
+                let otp = otp.as_ref().ok_or_else(|| Erro::Invalido("o OTP já saiu da memória".into()))?;
+                let o = ler_otp(&otp.0)?;
+                let mut f = i.ficheiro.clone();
+                let p = f
+                    .palavras_passe
+                    .iter_mut()
+                    .find(|p| p.id == *palavra_passe)
+                    .ok_or_else(|| Erro::NaoEncontrado("a palavra-passe já não existe".into()))?;
+                let copia = p
+                    .copias
+                    .iter()
+                    .find(|c| c.destino == *destino)
+                    .ok_or_else(|| Erro::Proibido("sem cópia desta palavra-passe".into()))?;
+                let k = abrir(copia, &rotulo_copia_palavra_passe(p, destino), &x)
+                    .map_err(|_| Erro::Proibido("a resposta não abre a cópia da palavra-passe".into()))?;
+                let texto = Zeroizing::new(serde_json::to_vec(&o).map_err(|e| Erro::Corrompido(e.to_string()))?);
+                p.otp = Some(b64(&cripto::cifrar(&k, &texto, rotulo_otp(p).as_bytes())));
+                p.alterada = agora();
+                self.gravar(i, f)?;
+                Ok(json!({}))
             }
             (Operacao::GuardarPalavrasPasse { entradas, segredos }, Abertura::Nada) => {
                 if entradas.len() != segredos.len() {
@@ -2054,6 +2227,7 @@ impl Servico {
                         alterada: agora(),
                         segredo: String::new(),
                         copias: Vec::new(),
+                        otp: None,
                         gesto,
                     };
                     trancar_palavra_passe(&mut p, s.0.as_bytes(), &f.aparelhos, &f.mestra)?;
@@ -2177,9 +2351,16 @@ impl Servico {
         f.passkeys = passkeys;
         let mut palavras_passe = Vec::new();
         for p in &f.palavras_passe {
-            let segredo = decifrar_palavra_passe(p, &*chave_palavra_passe_pela_mestra(p, m)?)?;
+            let antiga = chave_palavra_passe_pela_mestra(p, m)?;
+            let segredo = decifrar_palavra_passe(p, &antiga)?;
+            // O OTP vai com a palavra-passe para a chave nova.
+            let otp = match &p.otp {
+                Some(cifrado) => Some(cripto::decifrar(&antiga, &de_b64(cifrado)?, rotulo_otp(p).as_bytes())?),
+                None => None,
+            };
             let mut q = p.clone();
-            trancar_palavra_passe(&mut q, &segredo, &f.aparelhos, &f.mestra)?;
+            let k = trancar_palavra_passe(&mut q, &segredo, &f.aparelhos, &f.mestra)?;
+            q.otp = otp.map(|o| b64(&cripto::cifrar(&k, &o, rotulo_otp(&q).as_bytes())));
             palavras_passe.push(q);
         }
         f.palavras_passe = palavras_passe;
@@ -2355,5 +2536,41 @@ mod testes {
         assert_eq!(c(&["sh", "-c", "echo '$HOME'"]), r"sh -c 'echo '\''$HOME'\'''");
         // Comprido demais: não há comando, em vez de um cortado.
         assert!(comando_de(&a(&["sudo", &"palavra ".repeat(1000)])).is_none());
+    }
+
+    #[test]
+    fn codigos_do_rfc_6238() {
+        let otp = |s: &[u8], a: &str| Otp { segredo: s.to_vec(), algoritmo: a.into(), digitos: 8, periodo: 30 };
+        let sha1 = otp(b"12345678901234567890", "SHA1");
+        let sha256 = otp(b"12345678901234567890123456789012", "SHA256");
+        let sha512 = otp(b"1234567890123456789012345678901234567890123456789012345678901234", "SHA512");
+        for (t, a, b, c) in [
+            (59, "94287082", "46119246", "90693936"),
+            (1_111_111_109, "07081804", "68084774", "25091201"),
+            (1_234_567_890, "89005924", "91819424", "93441116"),
+            (20_000_000_000, "65353130", "77737706", "47863826"),
+        ] {
+            assert_eq!((codigo_otp(&sha1, t), codigo_otp(&sha256, t), codigo_otp(&sha512, t)), (a.into(), b.into(), c.into()), "{t}");
+        }
+    }
+
+    #[test]
+    fn otp_de_otpauth_e_de_chave() {
+        let uri = "otpauth://totp/GitHub:ana?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub&digits=8&algorithm=sha256&period=60";
+        let o = ler_otp(uri).unwrap();
+        assert_eq!(o, Otp { segredo: b"12345678901234567890".to_vec(), algoritmo: "SHA256".into(), digitos: 8, periodo: 60 });
+        // Como os sites a mostram: em minúsculas e aos grupos de quatro.
+        let o = ler_otp(" gezd gnbv gy3t qojq gezd gnbv gy3t qojq ").unwrap();
+        assert_eq!((o.segredo.as_slice(), o.algoritmo.as_str(), o.digitos, o.periodo), (&b"12345678901234567890"[..], "SHA1", 6, 30));
+        for mau in [
+            "otpauth://hotp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1",
+            "otpauth://totp/x?issuer=sem",
+            "GEZDGNBV1",
+            "GEZDGNBV",
+            "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=4",
+            "otpauth://totp/x?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&algorithm=MD5",
+        ] {
+            assert!(ler_otp(mau).is_err(), "{mau}");
+        }
     }
 }

@@ -99,10 +99,10 @@ fun Activity.aprovarPedido(
     emFundo({ ligacao.pedir("POST", "/pedidos/$id/desafio", JSONObject().put("id_credencial", conta)) }) { r ->
         val desafio = r.getOrElse { return@emFundo falhou(it.message ?: "Erro.") }
         if (!desafio.ok) return@emFundo falhou(desafio.erro)
-        // Só a entrada e a gestão de aparelhos abrem uma cópia. A resposta ao desafio é o acordo
+        // Só a entrada, o preenchimento, o OTP e a gestão de aparelhos abrem uma cópia. A resposta ao desafio é o acordo
         // com a chave de desbloqueio, e não se vê a que cópia responde: um desafio noutro tipo de
         // pedido só pode vir de quem se faz passar pelo serviço, à procura de abrir outra cópia.
-        val comDesafio = p.optString("tipo") in setOf("entrar", "preencher", "registar-aparelho", "revogar-aparelho")
+        val comDesafio = p.optString("tipo") in setOf("entrar", "preencher", "guardar-otp", "registar-aparelho", "revogar-aparelho")
         if (!desafio.objeto.isNull("desafio") && !comDesafio) {
             return@emFundo falhou("O serviço pediu uma resposta que este pedido não leva: recusado.")
         }

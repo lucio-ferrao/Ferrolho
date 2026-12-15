@@ -712,13 +712,14 @@ async fn correr(args: Args) -> Result<(), Erro> {
             let c = cfg.cliente()?;
             // As contas desse site exatamente, pelo ficheiro de estado (sem as palavras-passe em claro).
             let estado = pedir(&c, "GET", "/copia", None).await?;
-            let contas: Vec<(String, String)> = estado["palavras_passe"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|p| p["site"] == atual.as_str())
+            let do_site = || estado["palavras_passe"].as_array().into_iter().flatten().filter(|p| p["site"] == atual.as_str());
+            let contas: Vec<(String, String)> = do_site()
                 .map(|p| (p["id"].as_str().unwrap_or_default().to_string(), p["utilizador"].as_str().unwrap_or_default().to_string()))
                 .collect();
+            // O segredo do OTP está cifrado com a chave da entrada, que não sai do serviço.
+            for p in do_site().filter(|p| !p["otp"].is_null()) {
+                println!("Aviso: a de {} tem OTP, que não passa para {novo}: volta a lê-lo no telemóvel.", p["utilizador"].as_str().unwrap_or_default());
+            }
             if contas.is_empty() {
                 return Err(Erro::Invalido(format!("não há palavras-passe guardadas para {atual}")));
             }

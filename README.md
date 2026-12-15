@@ -113,6 +113,15 @@ preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe
 extensão pergunta se se guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>`
 importa exportações do Bitwarden, do Chrome e do Firefox.
 
+Uma palavra-passe pode ter OTP (TOTP): na app, nos pormenores dela, «Código OTP» lê o QR que o site
+mostra ao ligar a autenticação em dois passos (ou a chave colada, em base32 ou `otpauth://`), e o
+dedo abre a chave da entrada para o serviço cifrar o segredo com ela. Daí em diante, cada
+preenchimento aprovado traz também o código desse momento, calculado no serviço; o segredo não sai
+de lá. A extensão põe o código no campo dele (`autocomplete="one-time-code"`, ou o único campo curto
+com nome de código) nessa página ou na seguinte do site, até 30 s depois; numa página só com o
+campo do código, Alt+Shift+P pede-o. Guardar outra palavra-passe na mesma entrada, ou mudá-la de
+site, perde o OTP (o telemóvel avisa), porque a entrada nova tem outra chave.
+
 Para tokens de outros programas, `keyarchy guardar --site <site> --conta <conta>` guarda um segredo
 lido do stdin, e `keyarchy correr --site <site> --variavel <VAR> -- <comando>` corre o comando com
 esse segredo só na variável de ambiente dele, depois de o telemóvel aprovar, com o comando à vista.
