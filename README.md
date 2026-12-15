@@ -118,6 +118,12 @@ lido do stdin, e `keyarchy correr --site <site> --variavel <VAR> -- <comando>` c
 esse segredo só na variável de ambiente dele, depois de o telemóvel aprovar, com o comando à vista.
 O `keyarchy-pc/gh`, posto antes do gh no PATH, faz isto a cada `gh`, com o token em `GH_TOKEN`.
 
+Para a AWS, `keyarchy aws --papel <arn>` é o `credential_process` de um perfil: a chave de base (a
+de um utilizador IAM que só pode assumir papéis, guardada para `https://sts.amazonaws.com`, com o
+id da chave como conta) sai do serviço depois de o telemóvel aprovar o comando do `aws`, que
+mostra, e troca-se por credenciais temporárias do papel (STS `AssumeRole`, assinado com SigV4). O
+`aws` não as guarda, por isso cada comando pede o dedo.
+
 ### Windows
 
 `keyarchy-windows/construir.sh` compila para `aarch64-pc-windows-gnullvm` (com o zig como

@@ -15,6 +15,7 @@ clap = { version = "4", features = ["derive"] }
 csv = "1"
 dirs = "6"
 getrandom = "0.4"
+ring = "0.17"
 rpassword = "7"
 serde_json = "1"
 sha2 = "0.11"

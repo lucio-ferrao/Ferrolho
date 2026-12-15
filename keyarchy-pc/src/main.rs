@@ -17,6 +17,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 #[cfg(target_os = "linux")]
 mod chave;
+mod aws;
 mod nativo;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -110,6 +111,17 @@ enum Comando {
         /// O comando e os seus argumentos.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         comando: Vec<String>,
+    },
+    /// As credenciais de um papel da AWS, para o `credential_process` de um perfil: um telemóvel
+    /// aprova cada comando do `aws`, que mostra, e a chave de base (a de `https://sts.amazonaws.com`
+    /// no serviço) troca-se por credenciais temporárias do `papel`. Nada fica em disco.
+    Aws {
+        /// O ARN do papel (arn:aws:iam::<conta>:role/<nome>).
+        #[arg(long)]
+        papel: String,
+        /// Quanto duram as credenciais, em segundos (de 900 ao máximo do papel).
+        #[arg(long, default_value_t = 3600)]
+        duracao: u32,
     },
     /// Guarda no serviço uma palavra-passe lida do stdin (num terminal, sem eco) para o `site` e a
     /// `conta`; um telemóvel aprova. Por exemplo o token do gh:
@@ -636,14 +648,7 @@ async fn correr(args: Args) -> Result<(), Erro> {
             let linha = keyarchy_servico::servico::comando_de(&mostrado)
                 .ok_or_else(|| Erro::Invalido("comando comprido demais para o mostrar no telemóvel".into()))?;
             eprintln!("Keyarchy: aprova no telemóvel: {linha}");
-            let (_, segredo) = nativo::abrir(&c, &site, None, &[linha]).await.map_err(|e| {
-                Erro::Invalido(match e.as_str() {
-                    "sem-conta" => format!("não há palavra-passe guardada para {site}"),
-                    "recusado" => "recusado no telemóvel".into(),
-                    "expirou" => "ninguém aprovou a tempo".into(),
-                    _ => e,
-                })
-            })?;
+            let (_, segredo) = nativo::abrir(&c, &site, None, &[linha]).await.map_err(|e| explicar(e, &site))?;
             let mut processo = std::process::Command::new(&comando[0]);
             processo.args(&comando[1..]).env(&variavel, segredo.as_str());
             #[cfg(unix)]
@@ -654,6 +659,27 @@ async fn correr(args: Args) -> Result<(), Erro> {
             }
             #[cfg(not(unix))]
             std::process::exit(processo.status()?.code().unwrap_or(1));
+        }
+        Comando::Aws { papel, duracao } => {
+            let c = cfg.cliente()?;
+            let contexto = aws::contexto();
+            eprintln!("Keyarchy: aprova no telemóvel: {}", contexto.last().map_or("aws", String::as_str));
+            let (r, segredo) = nativo::abrir(&c, aws::SITE, None, &contexto).await.map_err(|e| explicar(e, aws::SITE))?;
+            let chave_id = r["utilizador"].as_str().unwrap_or_default();
+            let credenciais = aws::assumir_papel(chave_id, &segredo, &papel, &aws::sessao(), duracao)
+                .await
+                .map_err(Erro::Invalido)?;
+            // O que o credential_process entrega ao aws (formato da versão 1).
+            println!(
+                "{}",
+                json!({
+                    "Version": 1,
+                    "AccessKeyId": credenciais.chave_id,
+                    "SecretAccessKey": credenciais.segredo.as_str(),
+                    "SessionToken": credenciais.token.as_str(),
+                    "Expiration": credenciais.validade,
+                })
+            );
         }
         Comando::Guardar { site, conta } => {
             use std::io::{IsTerminal, Read};
@@ -721,6 +747,16 @@ async fn correr(args: Args) -> Result<(), Erro> {
         }
     }
     Ok(())
+}
+
+/// Os erros de abrir uma palavra-passe, em palavras.
+fn explicar(e: String, site: &str) -> Erro {
+    Erro::Invalido(match e.as_str() {
+        "sem-conta" => format!("não há palavra-passe guardada para {site}"),
+        "recusado" => "recusado no telemóvel".into(),
+        "expirou" => "ninguém aprovou a tempo".into(),
+        _ => e,
+    })
 }
 
 /// As palavras-passe de um CSV: `(endereço, conta, palavra-passe)` e quantas linhas ficaram de fora.

@@ -1091,6 +1091,7 @@ dependencies = [
  "getrandom 0.4.4",
  "keyarchy-ctap",
  "keyarchy-servico",
+ "ring",
  "rpassword",
  "serde_json",
  "sha2",
@@ -1130,6 +1131,7 @@ dependencies = [
  "tokio-rustls",
  "tower",
  "webpki-roots",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -1144,7 +1146,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
