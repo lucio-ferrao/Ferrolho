@@ -2,9 +2,21 @@
 # O gh com o token no Keyarchy: cada execução pede aprovação no telemóvel, com o comando à vista,
 # e o token só existe no ambiente desse gh (GH_TOKEN). Instala-se antes do gh no PATH, por exemplo
 # em ~/.local/bin/gh. KEYARCHY é o comando keyarchy (por omissão o do programa nativo da extensão)
-# e GH o gh verdadeiro. A ajuda e a versão não precisam do token.
+# e GH o gh verdadeiro. A ajuda, a versão e o «auth status» não precisam do token.
 GH=${GH:-/usr/bin/gh}
 case "${1:-}" in
     "" | help | --help | -h | version | --version | completion) exec "$GH" "$@" ;;
 esac
+# Quem só quer saber se o gh funciona não precisa do token nem de incomodar o telemóvel.
+if [ "${1:-}" = auth ] && [ "${2:-}" = status ]; then
+    echo "github.com: o token do gh está no Keyarchy; cada comando gh pede aprovação no telemóvel (GH_TOKEN)."
+    exit 0
+fi
+# O Claude Code pergunta sozinho pelo estado dos pull requests com estes campos: falha sem pedir
+# aprovação (para ele, é não haver pull request).
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    for arg in "$@"; do
+        [ "$arg" = "number,title,state,isDraft,statusCheckRollup,reviewDecision,additions,deletions" ] && exit 1
+    done
+fi
 exec "${KEYARCHY:-$HOME/.local/lib/passarchy/keyarchy}" correr --site https://api.github.com --variavel GH_TOKEN -- "$GH" "$@"
