@@ -6,6 +6,8 @@ pub mod autenticador;
 pub mod cripto;
 pub mod ficheiro;
 pub mod firebase;
+pub mod https;
+pub mod processos;
 pub mod qr;
 pub mod registos;
 pub mod servico;

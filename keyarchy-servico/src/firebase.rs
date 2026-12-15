@@ -11,20 +11,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use http_body_util::{BodyExt, Full};
-use hyper::Request;
-use hyper_util::rt::TokioIo;
 use ring::{
     rand::SystemRandom,
     signature::{RSA_PKCS1_SHA256, RsaKeyPair},
 };
-use rustls::{
-    ClientConfig, RootCertStore,
-    pki_types::{PrivateKeyDer, ServerName, pem::PemObject},
-};
+use rustls::pki_types::{PrivateKeyDer, pem::PemObject};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::{net::TcpStream, sync::Mutex};
+use tokio::sync::Mutex;
 
 use crate::{
     Erro, agora, b64,
@@ -48,7 +42,6 @@ pub struct Firebase {
     email: String,
     uri_token: String,
     chave: RsaKeyPair,
-    tls: Arc<ClientConfig>,
     acesso: Mutex<Option<(String, Instant)>>,
     registos: Arc<Registos>,
 }
@@ -66,21 +59,11 @@ impl Firebase {
                 .map_err(|_| erro("chave RSA da conta de serviço inválida"))?,
             _ => return Err(erro("a conta de serviço não tem uma chave PKCS#8")),
         };
-        let raizes = RootCertStore {
-            roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-        };
-        #[allow(deprecated)]
-        let tls = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(erro)?
-            .with_root_certificates(raizes)
-            .with_no_client_auth();
         Ok(Arc::new(Firebase {
             projeto: conta.project_id,
             email: conta.client_email,
             uri_token: conta.token_uri,
             chave,
-            tls: Arc::new(tls),
             acesso: Mutex::new(None),
             registos,
         }))
@@ -165,7 +148,7 @@ impl Firebase {
         Ok(())
     }
 
-    /// Um POST por HTTPS, validado pelas autoridades de certificação públicas.
+    /// Um POST à Google, com a resposta em JSON.
     async fn https(
         &self,
         url: &str,
@@ -173,28 +156,12 @@ impl Firebase {
         portador: Option<&str>,
         corpo: String,
     ) -> Result<(u16, Value), Erro> {
-        let uri: hyper::Uri = url.parse().map_err(erro)?;
-        let anfitriao = uri.host().ok_or_else(|| erro("URL sem anfitrião"))?.to_string();
-        let tcp = TcpStream::connect((anfitriao.as_str(), 443)).await?;
-        let tls = tokio_rustls::TlsConnector::from(self.tls.clone())
-            .connect(ServerName::try_from(anfitriao.clone()).map_err(erro)?, tcp)
-            .await?;
-        let (mut envio, ligacao) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
-            .await
-            .map_err(erro)?;
-        tokio::spawn(ligacao);
-        let mut pedido = Request::post(uri.path_and_query().map(|p| p.as_str()).unwrap_or("/"))
-            .header("host", &anfitriao)
-            .header("content-type", tipo);
-        if let Some(t) = portador {
-            pedido = pedido.header("authorization", format!("Bearer {t}"));
+        let portador = portador.map(|t| format!("Bearer {t}"));
+        let mut cabecalhos = vec![("content-type", tipo)];
+        if let Some(p) = &portador {
+            cabecalhos.push(("authorization", p.as_str()));
         }
-        let resposta = envio
-            .send_request(pedido.body(Full::new(bytes::Bytes::from(corpo))).map_err(erro)?)
-            .await
-            .map_err(erro)?;
-        let codigo = resposta.status().as_u16();
-        let bytes = resposta.into_body().collect().await.map_err(erro)?.to_bytes();
+        let (codigo, bytes) = crate::https::post(url, &cabecalhos, corpo.into_bytes()).await?;
         Ok((codigo, serde_json::from_slice(&bytes).unwrap_or(Value::Null)))
     }
 }
