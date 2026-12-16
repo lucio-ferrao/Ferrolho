@@ -177,8 +177,9 @@
   }
 
   // O campo do código do OTP: o marcado como tal, ou o único campo curto de texto ou de algarismos
-  // com nome de código. Um código que se lê no ecrã (captcha) ou uma morada não são OTP.
-  const OTP = /otp|2fa|mfa|totp|one.?time|token|c[oó]digo|code|verifica/i;
+  // com nome de código, no campo ou no formulário dele (o WHMCS só tem `name="key"` num
+  // `frmTwoFactorChallenge`). Um código que se lê no ecrã (captcha) ou uma morada não são OTP.
+  const OTP = /otp|2fa|mfa|totp|one.?time|token|c[oó]digo|code|verifica|two.?factor|challenge|dois.?fatores/i;
   const NAO_OTP = /captcha|postal|zip|promo|cup[aã]o|coupon|country|pa[ií]s/i;
   function campoOtp() {
     const campos = [...document.querySelectorAll("input")].filter(
@@ -192,7 +193,16 @@
     const marcado = campos.find((i) => i.autocomplete === "one-time-code");
     if (marcado) return marcado;
     const nomes = (i) =>
-      [i.name, i.id, i.placeholder, i.getAttribute("aria-label"), ...[...(i.labels || [])].map((l) => l.textContent)].join(" ");
+      [
+        i.name,
+        i.id,
+        i.placeholder,
+        i.getAttribute("aria-label"),
+        ...[...(i.labels || [])].map((l) => l.textContent),
+        i.form && i.form.id,
+        i.form && i.form.getAttribute("name"),
+        i.form && i.form.getAttribute("action"),
+      ].join(" ");
     const r = campos.filter(
       (i) => (i.maxLength < 0 || (i.maxLength >= 6 && i.maxLength <= 10)) && OTP.test(nomes(i)) && !NAO_OTP.test(nomes(i)),
     );
