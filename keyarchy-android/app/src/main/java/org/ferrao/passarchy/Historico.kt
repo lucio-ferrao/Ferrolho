@@ -118,6 +118,7 @@ object Historico {
             }
             "apagar-palavra-passe" -> "Apagar a palavra-passe" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"
             "guardar-otp" -> "Código OTP guardado" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"
+            "ver-otp" -> "Código OTP visto" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"
             else -> op.optString("tipo") to ""
         }
         val situacao = when (e.optString("situacao")) {

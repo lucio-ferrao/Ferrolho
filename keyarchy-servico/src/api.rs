@@ -24,6 +24,7 @@
 //! | `POST /pedidos/preencher` | registados | `{endereco, chave, alvo?, contexto?, prazo_ms?}`: a palavra-passe do site, selada para `chave` |
 //! | `POST /pedidos/apagar-palavra-passe` | registados | `{id, prazo_ms?}` |
 //! | `POST /pedidos/guardar-otp` | registados | `{palavra_passe, otp, prazo_ms?}`: junta um OTP (`otpauth://` ou chave base32) a uma palavra-passe |
+//! | `POST /pedidos/ver-otp` | registados | `{palavra_passe, chave, prazo_ms?}`: o código do OTP deste período e o do seguinte, sem a palavra-passe, selados para `chave` |
 //! | `POST /palavras-passe/gesto` | registados | `{endereco, utilizador?, gesto?}`: o gesto de entrar das palavras-passe do site (sem aprovação: não é segredo) |
 //! | `GET /pedidos` | telemóvel | os pendentes |
 //! | `GET /pedidos/{id}` | registados | um pedido |
@@ -118,6 +119,7 @@ pub fn rotas(servico: Arc<Servico>) -> Router {
         .route("/pedidos/preencher", post(preencher))
         .route("/pedidos/apagar-palavra-passe", post(apagar_palavra_passe))
         .route("/pedidos/guardar-otp", post(guardar_otp))
+        .route("/pedidos/ver-otp", post(ver_otp))
         .route("/palavras-passe/gesto", post(mudar_gesto))
         .route("/pedidos/{id}", get(pedido).delete(cancelar))
         .route("/pedidos/{id}/desafio", post(desafio))
@@ -389,6 +391,18 @@ async fn guardar_otp(State(s): S, Extension(c): C, Json(r): Json<GuardarOtp>) ->
     let id = s
         .pedir_guardar_otp(&quem(&c), &r.palavra_passe, Segredo(Zeroizing::new(r.otp)), r.prazo_ms)
         .await?;
+    ok(json!({ "pedido": id }))
+}
+
+#[derive(Deserialize)]
+struct VerOtp {
+    palavra_passe: String,
+    chave: String,
+    prazo_ms: Option<u64>,
+}
+
+async fn ver_otp(State(s): S, Extension(c): C, Json(r): Json<VerOtp>) -> Resultado {
+    let id = s.pedir_ver_otp(&quem(&c), &r.palavra_passe, &r.chave, r.prazo_ms).await?;
     ok(json!({ "pedido": id }))
 }
 

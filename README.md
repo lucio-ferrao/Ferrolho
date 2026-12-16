@@ -113,9 +113,11 @@ preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe
 extensão pergunta se se guarda, e depois o telemóvel aprova. `keyarchy importar <ficheiro.csv>`
 importa exportações do Bitwarden, do Chrome e do Firefox.
 
-Uma palavra-passe pode ter OTP (TOTP): na app, nos pormenores dela, «Código OTP» lê o QR que o site
-mostra ao ligar a autenticação em dois passos (ou a chave colada, em base32 ou `otpauth://`), e o
-dedo abre a chave da entrada para o serviço cifrar o segredo com ela. Daí em diante, cada
+Uma palavra-passe pode ter OTP (TOTP): na app, na ficha dela, «Adicionar OTP» lê o QR que o site
+mostra ao ligar a autenticação em dois passos, ou cola o `otpauth://` (ou a chave em base32), por
+exemplo copiado do Bitwarden; o dedo abre a chave da entrada para o serviço cifrar o segredo com
+ela. «Ver código» mostra só o código, sem a palavra-passe: o serviço manda o deste período e o do
+seguinte, selados para uma chave temporária da app. Daí em diante, cada
 preenchimento aprovado traz também o código desse momento, calculado no serviço; o segredo não sai
 de lá. A extensão põe o código no campo dele (`autocomplete="one-time-code"`, ou o único campo curto
 com nome de código) nessa página ou na seguinte do site, até 30 s depois; numa página só com o
@@ -144,6 +146,11 @@ pasta, regista o `keyarchy.exe` como programa nativo (no registo do utilizador),
 carrega-se a partir de `extensao` (no Firefox, sem assinatura, como extra temporário).
 
 ### A app
+
+O início tem a procura (site ou conta), os pedidos pendentes, os códigos OTP (cada um com «Ver
+código») e as contas por site, passkeys e palavras-passe juntas; cada conta abre a sua ficha, com
+as ações em botões. Os aparelhos e o avançado têm ecrãs próprios. Tudo o que abre um segredo, ou
+um código, pede o dedo de cada vez.
 
 A versão final compila-se e assina-se no GitHub Actions (`.github/workflows/android.yml`), com a
 chave de assinatura e o `google-services.json` só nos segredos do repositório. Localmente,

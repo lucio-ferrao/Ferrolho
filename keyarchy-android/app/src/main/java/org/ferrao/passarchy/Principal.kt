@@ -12,6 +12,8 @@ import android.os.Build
 import android.os.Bundle
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.view.View
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.google.firebase.FirebaseApp
@@ -24,14 +26,14 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * O ecrã principal. Registado: o estado da ligação, os pedidos pendentes, as passkeys por site, os
- * aparelhos e, fechado, o avançado (impressões, ler QR, mudar de serviço); tudo isto atrás do dedo,
- * pedido cada vez que a app vem para a frente. Antes disso: a ligação ao serviço e o registo.
+ * O ecrã principal. Registado: a procura, os pedidos pendentes, os códigos OTP e as contas por site
+ * (passkeys e palavras-passe juntas), cada uma com a sua ficha; os aparelhos e o avançado em ecrãs
+ * próprios. Tudo isto atrás do dedo, pedido cada vez que a app vem para a frente. Antes disso: a
+ * ligação ao serviço e o registo.
  */
 class Principal : Activity() {
     private lateinit var ligacao: Ligacao
     private lateinit var coluna: LinearLayout
-    private var avancadoAberto = false
 
     /** Registado, o conteúdo só aparece depois do dedo; volta a trancar quando a app sai da frente. */
     private var trancada = true
@@ -77,6 +79,8 @@ class Principal : Activity() {
         if (aLerQr) return
         trancada = true
         pedirDedoAoMostrar = true
+        // Trancada, volta-se a começar pelo início.
+        fixarVista(Vista.Inicio)
     }
 
     /** Trancada: só o título e o botão, se o pedido do dedo se fechar sem o dedo. */
@@ -369,44 +373,126 @@ class Principal : Activity() {
     private class Painel(
         val estado: JSONObject,
         val pedidos: JSONArray,
-        val passkeys: JSONArray,
-        val palavras: JSONArray,
-        val aparelhos: JSONArray,
+        val passkeys: List<JSONObject>,
+        val palavras: List<JSONObject>,
+        val aparelhos: List<JSONObject>,
     )
+
+    /** O que se vê depois do dedo: o início, a ficha de uma conta, os aparelhos ou o avançado. */
+    private sealed interface Vista {
+        data object Inicio : Vista
+        data object Aparelhos : Vista
+        data object Avancado : Vista
+        data class Passkey(val id: String) : Vista
+        data class PalavraPasse(val id: String) : Vista
+    }
+
+    private var painel: Painel? = null
+    private var vista: Vista = Vista.Inicio
+    private var procura = ""
+
+    /** O voltar do sistema, fora do início: regressa a ele. */
+    private val voltarAoInicio = OnBackInvokedCallback { irPara(Vista.Inicio) }
+    private var voltarRegistado = false
+
+    private fun fixarVista(v: Vista) {
+        vista = v
+        val fora = v != Vista.Inicio
+        if (fora == voltarRegistado) return
+        if (fora) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, voltarAoInicio)
+        } else {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(voltarAoInicio)
+        }
+        voltarRegistado = fora
+    }
+
+    private fun irPara(v: Vista) {
+        fixarVista(v)
+        desenhar()
+        (coluna.parent as? ScrollView)?.scrollTo(0, 0)
+    }
 
     /** Registado: vai buscar tudo ao serviço de uma vez e mostra-o; atualiza a cada regresso. */
     private fun mostrarPainel() {
         val estado = coluna.texto("A ligar ao serviço…", secundario = true)
-        val corpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        coluna.addView(corpo)
-        mostrarAvancado()
         emFundo({
             fun obter(caminho: String): Any? {
                 val r = ligacao.pedir("GET", caminho)
                 if (!r.ok) throw IllegalStateException(r.erro)
                 return r.json
             }
+            fun lista(caminho: String): List<JSONObject> {
+                val a = obter(caminho) as JSONArray
+                return (0 until a.length()).map { a.getJSONObject(it) }
+            }
             Painel(
                 obter("/estado") as JSONObject,
                 obter("/pedidos") as JSONArray,
-                obter("/passkeys") as JSONArray,
-                obter("/palavras-passe") as JSONArray,
-                obter("/aparelhos") as JSONArray,
+                lista("/passkeys"),
+                lista("/palavras-passe"),
+                lista("/aparelhos"),
             )
         }) { r ->
-            val painel = r.getOrElse {
+            painel = r.getOrElse {
                 estado.text = "Sem ligação ao serviço: ${it.message}"
+                coluna.botao("Tentar de novo", Estilo.PRINCIPAL) { mostrar() }
+                // Sem o serviço, o avançado continua à mão: é lá que se muda de serviço.
+                coluna.botao("Avançado") { irPara(Vista.Avancado) }
                 return@emFundo
             }
-            val n = painel.estado.optInt("passkeys")
-            val np = painel.palavras.length()
-            estado.text = "Ligado · $n ${if (n == 1) "passkey" else "passkeys"} · " +
-                "$np ${if (np == 1) "palavra-passe" else "palavras-passe"}"
             enviarTokenFirebase()
-            mostrarPendentes(corpo, painel.pedidos)
-            mostrarPasskeys(corpo, painel.passkeys)
-            mostrarPalavrasPasse(corpo, painel.palavras)
-            mostrarAparelhos(corpo, painel.aparelhos)
+            desenhar()
+        }
+    }
+
+    /** Desenha a vista atual com o que veio do serviço; uma conta que já não existe volta ao início. */
+    private fun desenhar() {
+        if (ligacao.registado && trancada) return mostrar()
+        coluna.removeAllViews()
+        val v = vista
+        if (v == Vista.Avancado) return desenharAvancado()
+        val p = painel ?: return mostrar()
+        when (v) {
+            Vista.Aparelhos -> return desenharAparelhos(p)
+            is Vista.Passkey -> p.passkeys.find { it.campo("id_credencial") == v.id }?.let { return fichaPasskey(it) }
+            is Vista.PalavraPasse -> p.palavras.find { it.campo("id") == v.id }?.let { return fichaPalavraPasse(it) }
+            else -> {}
+        }
+        if (v != Vista.Inicio) return irPara(Vista.Inicio)
+        desenharInicio(p)
+    }
+
+    /** O topo dos ecrãs de dentro: o voltar e o título. */
+    private fun topo(titulo: String) {
+        coluna.botaoCurto("‹ Voltar") { irPara(Vista.Inicio) }
+        coluna.titulo(titulo)
+    }
+
+    /**
+     * O início: a procura, os pedidos pendentes, os códigos OTP e as contas (passkeys e
+     * palavras-passe juntas, por site); os aparelhos e o avançado no fim, nos seus botões.
+     */
+    private fun desenharInicio(p: Painel) {
+        coluna.titulo("Keyarchy")
+        val n = p.passkeys.size
+        val np = p.palavras.size
+        coluna.texto(
+            "Ligado · $n ${if (n == 1) "passkey" else "passkeys"} · $np ${if (np == 1) "palavra-passe" else "palavras-passe"}",
+            secundario = true,
+        )
+        val listas = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        coluna.campoProcura("Procurar site ou conta…", procura) {
+            procura = it
+            desenharContas(listas, p)
+        }
+        mostrarPendentes(coluna, p.pedidos)
+        coluna.addView(listas)
+        desenharContas(listas, p)
+        coluna.fila().apply {
+            setPadding(0, dp(24), 0, 0)
+            botao("Aparelhos") { irPara(Vista.Aparelhos) }
+            botao("Avançado") { irPara(Vista.Avancado) }
         }
     }
 
@@ -421,45 +507,63 @@ class Principal : Activity() {
         }
     }
 
-    /** As passkeys por site; tocar numa mostra os pormenores e deixa apagá-la. */
-    private fun mostrarPasskeys(corpo: LinearLayout, passkeys: JSONArray) {
-        corpo.seccao("Passkeys")
-        if (passkeys.length() == 0) {
-            corpo.cartao().texto("Ainda não há passkeys.", secundario = true)
+    /** Uma conta da lista: uma passkey ou uma palavra-passe, com o site como se mostra. */
+    private class Conta(val site: String, val nome: String, val passkey: JSONObject?, val palavra: JSONObject?) {
+        val otp get() = palavra?.optBoolean("otp") == true
+    }
+
+    private fun desenharContas(listas: LinearLayout, p: Painel) {
+        listas.removeAllViews()
+        val q = procura.trim().lowercase()
+        val todas = (
+            p.passkeys.map { Conta(it.campo("rp_id").orEmpty(), Pedidos.nomeConta(it), it, null) } +
+                p.palavras.map { Conta(Pedidos.site(it.optString("site")), Pedidos.contaPalavraPasse(it), null, it) }
+            ).filter { q.isEmpty() || q in it.site.lowercase() || q in it.nome.lowercase() }
+        val comOtp = todas.filter { it.otp }.sortedWith(compareBy({ it.site }, { it.nome.lowercase() }))
+        if (comOtp.isNotEmpty()) {
+            listas.seccao("Códigos OTP")
+            for (c in comOtp) listas.linhaComBotao("${c.site} · ${c.nome}", "Ver código") { verOtp(c.palavra!!) }
+        }
+        listas.seccao("Contas")
+        if (todas.isEmpty()) {
+            listas.texto(if (q.isEmpty()) "Ainda não há contas." else "Nenhuma conta com «${procura.trim()}».", secundario = true)
             return
         }
-        val porSite = (0 until passkeys.length())
-            .map { passkeys.getJSONObject(it) }
-            .groupBy { it.campo("rp_id").orEmpty() }
-            .toSortedMap()
-        for ((site, contas) in porSite) {
-            val c = corpo.cartao()
-            c.subtitulo(site)
-            for (p in contas.sortedBy { Pedidos.nomeConta(it).lowercase() }) {
-                c.linha(Pedidos.nomeConta(p), "criada a ${data(p.optLong("criada"))}") { pormenores(p) }
+        for ((site, doSite) in todas.groupBy { it.site }.toSortedMap()) {
+            listas.subtitulo(site)
+            for (c in doSite.sortedWith(compareBy({ it.palavra != null }, { it.nome.lowercase() }))) {
+                val tipo = when {
+                    c.passkey != null -> "passkey"
+                    c.otp -> "palavra-passe · OTP"
+                    else -> "palavra-passe"
+                }
+                listas.linhaBotao(c.nome, tipo) {
+                    irPara(
+                        if (c.passkey != null) {
+                            Vista.Passkey(c.passkey.getString("id_credencial"))
+                        } else {
+                            Vista.PalavraPasse(c.palavra!!.getString("id"))
+                        },
+                    )
+                }
             }
         }
     }
 
-    private fun pormenores(p: JSONObject) {
-        val linhas = listOfNotNull(
-            "Site: ${p.campo("rp_id").orEmpty()}",
-            p.campo("nome")?.let { "Conta: $it" },
-            p.campo("nome_visivel")?.let { "Nome visível: $it" },
-            "Criada a ${data(p.optLong("criada"))}",
-        )
+    private fun fichaPasskey(p: JSONObject) {
         val id = p.getString("id_credencial")
-        AlertDialog.Builder(this)
-            .setTitle(Pedidos.nomeConta(p))
-            .setMessage(linhas.joinToString("\n"))
-            .setPositiveButton("Fechar", null)
-            .setNeutralButton("Histórico") { _, _ ->
-                verHistorico("${Pedidos.nomeConta(p)} em ${p.campo("rp_id").orEmpty()}") {
-                    Historico.filtrar(it, "passkey:$id", p)
-                }
-            }
-            .setNegativeButton("Apagar") { _, _ -> apagar(p) }
-            .show()
+        val nome = Pedidos.nomeConta(p)
+        topo(nome)
+        coluna.texto(p.campo("rp_id").orEmpty())
+        val linhas = listOfNotNull(
+            p.campo("nome_visivel")?.takeIf { it != nome }?.let { "Nome visível: $it" },
+            "Passkey criada a ${data(p.optLong("criada"))}",
+        )
+        coluna.texto(linhas.joinToString("\n"), secundario = true)
+        coluna.botao("Histórico") {
+            verHistorico("$nome em ${p.campo("rp_id").orEmpty()}") { Historico.filtrar(it, "passkey:$id", p) }
+        }
+        coluna.botao("Apagar", Estilo.PERIGO) { apagar(p) }
     }
 
     /** Apagar uma passkey: o pedido aprova-se logo aqui, com o dedo. */
@@ -478,128 +582,179 @@ class Principal : Activity() {
         }
     }
 
-    /**
-     * As palavras-passe: são muitas depois de uma importação, por isso aqui só o número; tocar abre
-     * a lista por site, e tocar numa conta mostra os pormenores.
-     */
-    private fun mostrarPalavrasPasse(corpo: LinearLayout, palavras: JSONArray) {
-        corpo.seccao("Palavras-passe")
-        if (palavras.length() == 0) {
-            corpo.cartao().texto("Ainda não há palavras-passe. Importa-as no PC com keyarchy importar.", secundario = true)
-            return
-        }
-        val n = palavras.length()
-        corpo.cartao().linha("$n ${if (n == 1) "palavra-passe" else "palavras-passe"}", "ver por site") {
-            listaPalavrasPasse(palavras)
-        }
-    }
-
-    private fun listaPalavrasPasse(palavras: JSONArray) {
-        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        var dialogo: AlertDialog? = null
-        val porSite = (0 until palavras.length())
-            .map { palavras.getJSONObject(it) }
-            .groupBy { Pedidos.site(it.optString("site")) }
-            .toSortedMap()
-        for ((site, contas) in porSite) {
-            caixa.subtitulo(site)
-            for (pp in contas.sortedBy { Pedidos.contaPalavraPasse(it).lowercase() }) {
-                val otp = if (pp.optBoolean("otp")) " · com OTP" else ""
-                caixa.linha(Pedidos.contaPalavraPasse(pp), "alterada a ${data(pp.optLong("alterada"))}$otp") {
-                    dialogo?.dismiss()
-                    pormenoresPalavraPasse(pp)
-                }
+    private fun fichaPalavraPasse(pp: JSONObject) {
+        val otp = pp.optBoolean("otp")
+        topo(Pedidos.contaPalavraPasse(pp))
+        coluna.texto(Pedidos.site(pp.optString("site")))
+        val linhas = listOf(
+            "Palavra-passe guardada a ${data(pp.optLong("criada"))}",
+            "Alterada a ${data(pp.optLong("alterada"))}",
+            if (otp) "Com código OTP" else "Sem código OTP",
+        )
+        coluna.texto(linhas.joinToString("\n"), secundario = true)
+        if (otp) coluna.botao("Ver código OTP", Estilo.PRINCIPAL) { verOtp(pp) }
+        coluna.botao("Copiar palavra-passe", if (otp) Estilo.TONAL else Estilo.PRINCIPAL) {
+            abrirPalavraPasse(pp) {
+                copiar(it, "palavra-passe")
+                aviso("Palavra-passe copiada.")
             }
         }
-        dialogo = AlertDialog.Builder(this)
-            .setTitle("Palavras-passe")
-            .setView(ScrollView(this).apply { addView(caixa) })
-            .setPositiveButton("Fechar", null)
-            .show()
-    }
-
-    private fun pormenoresPalavraPasse(pp: JSONObject) {
-        val linhas = listOf(
-            "Site: ${pp.optString("site")}",
-            "Conta: ${Pedidos.contaPalavraPasse(pp)}",
-            "Guardada a ${data(pp.optLong("criada"))}",
-            "Alterada a ${data(pp.optLong("alterada"))}",
-        )
-        val caixa = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        caixa.texto(linhas.joinToString("\n"))
-        var dialogo: AlertDialog? = null
-        val otp = if (pp.optBoolean("otp")) "guardado · tocar para o substituir" else "ler o QR ou colar a chave"
-        caixa.linha("Código OTP", otp) {
-            dialogo?.dismiss()
-            pedirOtp(pp)
-        }
-        dialogo = AlertDialog.Builder(this)
-            .setTitle(Pedidos.contaPalavraPasse(pp))
-            .setView(caixa)
-            .setPositiveButton("Mostrar") { _, _ -> verPalavraPasse(pp) }
-            .setNeutralButton("Fechar", null)
-            .setNegativeButton("Apagar") { _, _ -> apagarPalavraPasse(pp) }
-            .show()
+        coluna.botao("Mostrar palavra-passe") { abrirPalavraPasse(pp) { mostrarPalavraPasse(pp, it) } }
+        coluna.botao(if (otp) "Substituir OTP" else "Adicionar OTP") { pedirOtp(pp) }
+        coluna.botao("Apagar", Estilo.PERIGO) { apagarPalavraPasse(pp) }
     }
 
     /**
-     * O OTP (TOTP) de uma palavra-passe: o QR que o site mostra no PC ao ligar a autenticação em
-     * dois passos, ou a chave em texto (`otpauth://…` ou base32). O segredo vai para o serviço, que
-     * o cifra com a chave da entrada depois de o dedo a abrir.
+     * O OTP (TOTP) de uma palavra-passe: o QR que o site mostra ao ligar a autenticação em dois
+     * passos, ou o `otpauth://…` (ou a chave) copiado, por exemplo do Bitwarden. O segredo vai para
+     * o serviço, que o cifra com a chave da entrada depois de o dedo a abrir.
      */
     private fun pedirOtp(pp: JSONObject) {
-        val campo = android.widget.EditText(this).apply {
-            hint = "chave ou otpauth://…"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
         val caixa = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), 0)
-            addView(campo)
         }
-        val d = AlertDialog.Builder(this)
+        lateinit var d: AlertDialog
+        caixa.botao("Ler QR", Estilo.PRINCIPAL) {
+            d.dismiss()
+            otpPara = pp
+            aLerQr = true
+            IntentIntegrator(this)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Aponta para o QR da autenticação em dois passos")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false)
+                .initiateScan()
+        }
+        caixa.botao("Colar") {
+            d.dismiss()
+            val copiado = getSystemService(ClipboardManager::class.java).primaryClip
+                ?.takeIf { it.itemCount > 0 }
+                ?.getItemAt(0)
+                ?.coerceToText(this)
+                ?.toString()
+                ?.trim()
+            if (copiado.isNullOrEmpty()) aviso("Não há nada copiado.") else guardarOtp(pp, copiado, colado = true)
+        }
+        d = AlertDialog.Builder(this)
             .setTitle("Código OTP de ${Pedidos.site(pp.optString("site"))}")
             .setView(caixa)
-            .setPositiveButton("Guardar") { _, _ ->
-                val texto = campo.text.toString().trim()
-                if (texto.isNotEmpty()) guardarOtp(pp, texto)
-            }
-            .setNeutralButton("Ler QR") { _, _ ->
-                otpPara = pp
-                aLerQr = true
-                IntentIntegrator(this)
-                    .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                    .setPrompt("Aponta para o QR da autenticação em dois passos")
-                    .setBeepEnabled(false)
-                    .setOrientationLocked(false)
-                    .initiateScan()
-            }
             .setNegativeButton("Cancelar", null)
             .create()
-        d.window?.setFlags(
-            android.view.WindowManager.LayoutParams.FLAG_SECURE,
-            android.view.WindowManager.LayoutParams.FLAG_SECURE,
-        )
         d.show()
     }
 
-    private fun guardarOtp(pp: JSONObject, otp: String) {
+    /** Guarda o OTP; o que veio colado sai da área de transferência depois de guardado (é o segredo). */
+    private fun guardarOtp(pp: JSONObject, otp: String, colado: Boolean = false) {
         val corpo = JSONObject().put("palavra_passe", pp.getString("id")).put("otp", otp)
         decidirAqui({ ligacao.pedir("POST", "/pedidos/guardar-otp", corpo) }) {
+            if (colado) getSystemService(ClipboardManager::class.java).clearPrimaryClip()
             aviso("Código OTP guardado.")
             mostrar()
         }
     }
 
     /**
-     * Mostra uma palavra-passe: é um preenchimento como o do browser, pedido e aprovado aqui com o
+     * O código do OTP, sem a palavra-passe: o serviço manda o deste período e o do seguinte, selados
+     * para uma chave temporária deste ecrã, que se esquece logo a seguir.
+     */
+    private fun verOtp(pp: JSONObject) {
+        val par = Selagem.parNovo()
+        val chave = b64(Chaves.sec1(par.public as java.security.interfaces.ECPublicKey))
+        val corpo = JSONObject().put("palavra_passe", pp.getString("id")).put("chave", chave)
+        decidirAqui({ ligacao.pedir("POST", "/pedidos/ver-otp", corpo) }) { id ->
+            emFundo({
+                val r = ligacao.pedir("GET", "/pedidos/$id/resultado?espera_ms=10000")
+                if (!r.ok) throw IllegalStateException(r.erro)
+                val res = r.objeto.optJSONObject("resultado")
+                    ?: throw IllegalStateException("o serviço não entregou o código")
+                val selados = res.getJSONArray("codigos")
+                val codigos = (0 until selados.length()).map {
+                    String(Selagem.abrirCom(par.private, selados.getJSONObject(it), Pedidos.rotuloCodigoOtp(chave)))
+                }
+                Triple(codigos, res.getLong("inicio"), res.getLong("periodo"))
+            }) { r ->
+                val (codigos, inicio, periodo) = r.getOrElse { return@emFundo aviso(it.message) }
+                mostrarOtp(pp, codigos, inicio, periodo)
+            }
+        }
+    }
+
+    /**
+     * O código atual, com os segundos que lhe faltam; nos últimos 10 s também o seguinte, que passa a
+     * atual quando chegar a vez dele. Depois dos dois, pede-se outro (com o dedo).
+     */
+    private fun mostrarOtp(pp: JSONObject, codigos: List<String>, inicio: Long, periodo: Long) {
+        val cores = Cores(this)
+        val caixa = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), dp(8))
+        }
+        val codigo = android.widget.TextView(this).apply {
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 40f
+            setTextColor(cores.texto)
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        caixa.addView(codigo)
+        val falta = caixa.texto(secundario = true)
+        val seguinte = caixa.texto(mono = true, secundario = true)
+        var atual: String? = null
+        lateinit var d: AlertDialog
+        val botoes = caixa.fila()
+        val copiarBotao = botoes.botao("Copiar", Estilo.PRINCIPAL) {
+            atual?.let {
+                copiar(it, "código OTP")
+                aviso("Código copiado.")
+            }
+        }
+        botoes.botao("Fechar") { d.dismiss() }
+        val outro = caixa.botao("Pedir outro código", Estilo.PRINCIPAL) {
+            d.dismiss()
+            verOtp(pp)
+        }
+        val agrupar = { c: String -> "${c.take(c.length / 2)} ${c.drop(c.length / 2)}" }
+        val relogio = android.os.Handler(android.os.Looper.getMainLooper())
+        val tique = object : Runnable {
+            override fun run() {
+                val agora = System.currentTimeMillis() / 1000
+                val n = ((agora - inicio) / periodo).toInt().coerceAtLeast(0)
+                val vivo = n in codigos.indices
+                atual = codigos.getOrNull(n)
+                codigo.text = atual?.let(agrupar) ?: "Expirou"
+                copiarBotao.visibility = if (vivo) View.VISIBLE else View.GONE
+                outro.visibility = if (vivo) View.GONE else View.VISIBLE
+                if (!vivo) {
+                    falta.text = ""
+                    seguinte.text = ""
+                    return
+                }
+                val resta = inicio + (n + 1) * periodo - agora
+                falta.text = "Válido mais $resta s"
+                val prox = codigos.getOrNull(n + 1)
+                seguinte.text = if (prox != null && resta <= 10) "A seguir: ${agrupar(prox)}" else ""
+                relogio.postDelayed(this, 1000)
+            }
+        }
+        d = AlertDialog.Builder(this)
+            .setTitle("${Pedidos.contaPalavraPasse(pp)} em ${Pedidos.site(pp.optString("site"))}")
+            .setView(caixa)
+            .create()
+        d.setOnDismissListener { relogio.removeCallbacksAndMessages(null) }
+        // Fora das capturas de ecrã e da vista das apps recentes.
+        d.window?.setFlags(
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+        )
+        tique.run()
+        d.show()
+    }
+
+    /**
+     * Abre uma palavra-passe: é um preenchimento como o do browser, pedido e aprovado aqui com o
      * dedo, entregue a uma chave temporária deste ecrã, que se esquece logo a seguir.
      */
-    private fun verPalavraPasse(pp: JSONObject) {
+    private fun abrirPalavraPasse(pp: JSONObject, depois: (String) -> Unit) {
         val par = Selagem.parNovo()
         val chave = b64(Chaves.sec1(par.public as java.security.interfaces.ECPublicKey))
         val corpo = JSONObject()
@@ -613,38 +768,39 @@ class Principal : Activity() {
                 val entrega = r.objeto.optJSONObject("resultado")?.optJSONObject("entrega")
                     ?: throw IllegalStateException("o serviço não entregou a palavra-passe")
                 String(Selagem.abrirCom(par.private, entrega, Pedidos.rotuloPreenchimento(chave)))
-            }) { r ->
-                val segredo = r.getOrElse { return@emFundo aviso(it.message) }
-                val texto = android.widget.TextView(this).apply {
-                    text = segredo
-                    typeface = android.graphics.Typeface.MONOSPACE
-                    textSize = 20f
-                    setTextIsSelectable(true)
-                    setPadding(dp(24), dp(16), dp(24), dp(8))
-                }
-                val d = AlertDialog.Builder(this)
-                    .setTitle("${Pedidos.contaPalavraPasse(pp)} em ${Pedidos.site(pp.optString("site"))}")
-                    .setView(texto)
-                    .setPositiveButton("Fechar", null)
-                    .setNeutralButton("Copiar") { _, _ -> copiar(segredo) }
-                    .create()
-                // Fora das capturas de ecrã e da vista das apps recentes.
-                d.window?.setFlags(
-                    android.view.WindowManager.LayoutParams.FLAG_SECURE,
-                    android.view.WindowManager.LayoutParams.FLAG_SECURE,
-                )
-                d.show()
-            }
+            }) { r -> depois(r.getOrElse { return@emFundo aviso(it.message) }) }
         }
     }
 
+    private fun mostrarPalavraPasse(pp: JSONObject, segredo: String) {
+        val texto = android.widget.TextView(this).apply {
+            text = segredo
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 20f
+            setTextIsSelectable(true)
+            setPadding(dp(24), dp(16), dp(24), dp(8))
+        }
+        val d = AlertDialog.Builder(this)
+            .setTitle("${Pedidos.contaPalavraPasse(pp)} em ${Pedidos.site(pp.optString("site"))}")
+            .setView(texto)
+            .setPositiveButton("Fechar", null)
+            .setNeutralButton("Copiar") { _, _ -> copiar(segredo, "palavra-passe") }
+            .create()
+        // Fora das capturas de ecrã e da vista das apps recentes.
+        d.window?.setFlags(
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+            android.view.WindowManager.LayoutParams.FLAG_SECURE,
+        )
+        d.show()
+    }
+
     /** Copia como conteúdo sensível: o Android não o mostra na pré-visualização. */
-    private fun copiar(segredo: String) {
-        val clip = android.content.ClipData.newPlainText("palavra-passe", segredo)
+    private fun copiar(segredo: String, rotulo: String) {
+        val clip = android.content.ClipData.newPlainText(rotulo, segredo)
         clip.description.extras = android.os.PersistableBundle().apply {
             putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
         }
-        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     /** Apagar uma palavra-passe: o pedido aprova-se logo aqui, com o dedo. */
@@ -656,19 +812,17 @@ class Principal : Activity() {
         }
     }
 
-    /** Os aparelhos registados; tocar num mostra os pormenores e, se se puder, deixa revogá-lo. */
-    private fun mostrarAparelhos(corpo: LinearLayout, aparelhos: JSONArray) {
-        corpo.seccao("Aparelhos")
-        val c = corpo.cartao()
-        val lista = (0 until aparelhos.length()).map { aparelhos.getJSONObject(it) }
-        val telemoveis = lista.count { it.optString("tipo") == "telemovel" }
+    /** Os aparelhos registados; cada um abre os pormenores e, se se puder, deixa revogá-lo. */
+    private fun desenharAparelhos(p: Painel) {
+        topo("Aparelhos")
+        val telemoveis = p.aparelhos.count { it.optString("tipo") == "telemovel" }
         val este = Chaves.impressao()
-        for (a in lista) {
+        for (a in p.aparelhos) {
             val telemovel = a.optString("tipo") == "telemovel"
             val proprio = a.campo("impressao") == este
             val sobre = "${if (proprio) "Este telemóvel" else if (telemovel) "Telemóvel" else "PC"} · " +
                 "registado ${ha(a.optLong("registado"))}"
-            c.linha(a.campo("nome") ?: "sem nome", sobre) {
+            coluna.linhaBotao(a.campo("nome") ?: "sem nome", sobre) {
                 pormenoresAparelho(a, proprio, revogavel = !proprio && !(telemovel && telemoveis == 1))
             }
         }
@@ -778,21 +932,10 @@ class Principal : Activity() {
             .show()
     }
 
-    /** O avançado, fechado até se tocar: as impressões, ler um QR e mudar de serviço. */
-    private fun mostrarAvancado() {
-        val cabeca = coluna.seccao("")
-        val conteudo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        coluna.addView(conteudo)
-        fun aplicar() {
-            cabeca.text = if (avancadoAberto) "Avançado ▾" else "Avançado ▸"
-            conteudo.visibility = if (avancadoAberto) View.VISIBLE else View.GONE
-        }
-        cabeca.setOnClickListener {
-            avancadoAberto = !avancadoAberto
-            aplicar()
-        }
-        aplicar()
-        val c = conteudo.cartao()
+    /** O avançado: as impressões, ler um QR e mudar de serviço. */
+    private fun desenharAvancado() {
+        topo("Avançado")
+        val c = coluna.cartao()
         c.subtitulo("Este telemóvel")
         val impressao = Chaves.impressao()
         c.texto(impressao, mono = true)

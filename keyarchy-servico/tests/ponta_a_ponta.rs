@@ -257,6 +257,7 @@ impl Telemovel {
             }
             "apagar-palavra-passe" => l.extend(["apagar-palavra-passe".into(), s(&p["palavra_passe"])]),
             "guardar-otp" => l.extend(["guardar-otp".into(), s(&p["palavra_passe"])]),
+            "ver-otp" => l.extend(["ver-otp".into(), s(&p["palavra_passe"]), s(&p["chave"])]),
             t => panic!("tipo {t}"),
         }
         l.join("\n").into_bytes()
@@ -1121,6 +1122,23 @@ async fn palavras_passe() {
     let (codigo, antes, depois) = codigo_atual(&tel).await;
     assert!(codigo == antes || codigo == depois, "{codigo} não é {antes} nem {depois}");
 
+    // Ver só o código: o deste período e o do seguinte, sem a palavra-passe.
+    let (temporaria, publica) = cripto::par_novo();
+    let corpo = json!({ "palavra_passe": id_github, "chave": publica });
+    let r = pedir_ok(&tc, "POST", "/pedidos/ver-otp", Some(corpo)).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    let r = resultado(&tc, &id).await["resultado"].clone();
+    assert!(r["entrega"].is_null(), "a palavra-passe veio: {r}");
+    let inicio = r["inicio"].as_u64().unwrap();
+    assert_eq!((inicio % 30, r["periodo"].as_u64()), (0, Some(30)));
+    for (n, t) in [inicio, inicio + 30].into_iter().enumerate() {
+        let selado: cripto::Selado = serde_json::from_value(r["codigos"][n].clone()).unwrap();
+        let aberto = cripto::abrir_selado(&temporaria, &selado, &rotulo_codigo_otp(&publica)).unwrap();
+        assert_eq!(String::from_utf8(aberto.to_vec()).unwrap(), codigo_otp(&otp, t));
+    }
+
     // Um telemóvel novo fica com cópia; revogado, as chaves mudam e o outro continua a abrir.
     let tel2 = Telemovel::novo("tablet");
     let id2 = registar_telemovel(&l, &pc, &tel2, Aprovador::Telemovel(&tel)).await;
@@ -1145,6 +1163,9 @@ async fn palavras_passe() {
     assert!(lista.as_array().unwrap().iter().all(|p| p["otp"].is_null()));
     let (_, r) = preencher(&l, &pc, &tel, "https://github.com").await;
     assert!(r["codigo"].is_null());
+    let corpo = json!({ "palavra_passe": github_id(&lista), "chave": cripto::par_novo().1 });
+    let (codigo, _) = tc.pedir("POST", "/pedidos/ver-otp", Some(corpo)).await.unwrap();
+    assert_eq!(codigo, 400);
 
     // Apagar.
     let github = lista.as_array().unwrap().iter().find(|p| p["site"] == "https://github.com").unwrap();

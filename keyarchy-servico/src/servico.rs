@@ -208,6 +208,14 @@ pub enum Operacao {
         #[serde(skip)]
         otp: Option<Segredo>,
     },
+    /// O código do OTP da palavra-passe `palavra_passe`, sem ela: o deste período e o do seguinte,
+    /// selados para `chave`, a chave temporária de quem pede.
+    VerOtp {
+        palavra_passe: String,
+        site: String,
+        utilizador: String,
+        chave: String,
+    },
     ApagarPalavraPasse {
         /// O id da palavra-passe (o pedido já tem um `id`).
         palavra_passe: String,
@@ -352,6 +360,9 @@ pub fn mensagem_aprovacao(id: &str, operacao: &Operacao, complemento: Option<&st
             linhas.extend(["apagar-palavra-passe".into(), palavra_passe.clone()])
         }
         Operacao::GuardarOtp { palavra_passe, .. } => linhas.extend(["guardar-otp".into(), palavra_passe.clone()]),
+        Operacao::VerOtp { palavra_passe, chave, .. } => {
+            linhas.extend(["ver-otp".into(), palavra_passe.clone(), chave.clone()])
+        }
         Operacao::VerHistorico { chave, filtro, .. } => linhas.extend([
             "ver-historico".into(),
             chave.clone(),
@@ -1437,6 +1448,7 @@ impl Servico {
             Operacao::Preencher { .. } => "preencher",
             Operacao::ApagarPalavraPasse { .. } => "apagar-palavra-passe",
             Operacao::GuardarOtp { .. } => "guardar-otp",
+            Operacao::VerOtp { .. } => "ver-otp",
         };
         let (situacao, _) = watch::channel(Situacao::Pendente);
         i.pedidos.insert(
@@ -1717,6 +1729,24 @@ impl Servico {
         Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
     }
 
+    /// Pede o código do OTP da palavra-passe `id`, sem ela, selado para `chave`.
+    pub async fn pedir_ver_otp(&self, quem: &str, id: &str, chave: &str, prazo_ms: Option<u64>) -> Result<String, Erro> {
+        cripto::ler_ponto(&de_b64(chave)?)?;
+        let mut i = self.interior.lock().await;
+        let origem = i.aparelho(quem)?.id.clone();
+        let p = i.palavra_passe(id)?;
+        if p.otp.is_none() {
+            return Err(Erro::Invalido("esta palavra-passe não tem OTP".into()));
+        }
+        let operacao = Operacao::VerOtp {
+            palavra_passe: p.id.clone(),
+            site: p.site.clone(),
+            utilizador: p.utilizador.clone(),
+            chave: chave.to_string(),
+        };
+        Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
+    }
+
     /// As palavras-passe guardadas, sem elas; só os telemóveis as listam.
     pub async fn palavras_passe(&self, quem: &str) -> Result<Vec<PalavraPassePublica>, Erro> {
         let i = self.interior.lock().await;
@@ -1896,7 +1926,7 @@ impl Servico {
                     .ok_or_else(|| Erro::Proibido("este telemóvel não tem cópia desta palavra-passe".into()))?;
                 (Alvo::PalavraPasse(escolhida.to_string()), copia.clone())
             }
-            Operacao::GuardarOtp { palavra_passe, .. } => {
+            Operacao::GuardarOtp { palavra_passe, .. } | Operacao::VerOtp { palavra_passe, .. } => {
                 let p = i.palavra_passe(palavra_passe)?;
                 let copia = p
                     .copias
@@ -1987,7 +2017,7 @@ impl Servico {
                 let conta = id_credencial.ok_or_else(|| Erro::Invalido("falta a conta".into()))?;
                 abrir_x(Alvo::PalavraPasse(conta.to_string())).map(Abertura::PalavraPasse)
             }
-            Operacao::GuardarOtp { palavra_passe, .. } => {
+            Operacao::GuardarOtp { palavra_passe, .. } | Operacao::VerOtp { palavra_passe, .. } => {
                 abrir_x(Alvo::PalavraPasse(palavra_passe.clone())).map(Abertura::PalavraPasse)
             }
             Operacao::Registar { .. }
@@ -2183,6 +2213,25 @@ impl Servico {
                     None => None,
                 };
                 Ok(json!({ "entrega": entrega, "codigo": codigo, "site": p.site, "utilizador": p.utilizador, "gesto": p.gesto }))
+            }
+            (Operacao::VerOtp { palavra_passe, chave, .. }, Abertura::PalavraPasse(x)) => {
+                let p = i.palavra_passe(palavra_passe)?;
+                let copia = p
+                    .copias
+                    .iter()
+                    .find(|c| c.destino == *destino)
+                    .ok_or_else(|| Erro::Proibido("sem cópia desta palavra-passe".into()))?;
+                let k = abrir(copia, &rotulo_copia_palavra_passe(p, destino), &x)
+                    .map_err(|_| Erro::Proibido("a resposta não abre a cópia da palavra-passe".into()))?;
+                let cifrado = p.otp.as_ref().ok_or_else(|| Erro::Invalido("esta palavra-passe já não tem OTP".into()))?;
+                let o = cripto::decifrar(&k, &de_b64(cifrado)?, rotulo_otp(p).as_bytes())?;
+                let o: Otp = serde_json::from_slice(&o).map_err(|e| Erro::Corrompido(e.to_string()))?;
+                let inicio = agora() / o.periodo * o.periodo;
+                let mut codigos = Vec::new();
+                for t in [inicio, inicio + o.periodo] {
+                    codigos.push(cripto::selar(&de_b64(chave)?, &rotulo_codigo_otp(chave), codigo_otp(&o, t).as_bytes())?);
+                }
+                Ok(json!({ "codigos": codigos, "inicio": inicio, "periodo": o.periodo }))
             }
             (Operacao::GuardarOtp { palavra_passe, otp, .. }, Abertura::PalavraPasse(x)) => {
                 let otp = otp.as_ref().ok_or_else(|| Erro::Invalido("o OTP já saiu da memória".into()))?;

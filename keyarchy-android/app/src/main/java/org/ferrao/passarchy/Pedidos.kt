@@ -41,6 +41,7 @@ object Pedidos {
             }
             "apagar-palavra-passe" -> linhas += listOf("apagar-palavra-passe", p.getString("palavra_passe"))
             "guardar-otp" -> linhas += listOf("guardar-otp", p.getString("palavra_passe"))
+            "ver-otp" -> linhas += listOf("ver-otp", p.getString("palavra_passe"), p.getString("chave"))
             else -> error("tipo de pedido desconhecido")
         }
         return linhas.joinToString("\n").toByteArray()
@@ -61,6 +62,9 @@ object Pedidos {
 
     /** O rótulo da palavra-passe entregue a quem pediu o preenchimento, como `servico::rotulo_preenchimento`. */
     fun rotuloPreenchimento(chave: String) = "passarchy preencher v1\n$chave"
+
+    /** Como `servico::rotulo_codigo_otp`. */
+    fun rotuloCodigoOtp(chave: String) = "passarchy codigo otp v1\n$chave"
 
     /** O site sem o `https://`, para mostrar. */
     fun site(origem: String) = origem.removePrefix("https://")
@@ -115,6 +119,7 @@ object Pedidos {
         "preencher" -> "Preencher a palavra-passe de ${site(p.optString("site"))}"
         "apagar-palavra-passe" -> "Apagar a palavra-passe de ${site(p.optString("site"))}"
         "guardar-otp" -> "Guardar o código OTP de ${site(p.optString("site"))}"
+        "ver-otp" -> "Ver o código OTP de ${site(p.optString("site"))}"
         else -> "Pedido pendente"
     }
 
@@ -151,7 +156,7 @@ object Pedidos {
                     "${contas?.length() ?: 0} contas · $pedido"
                 }
             }
-            "apagar-palavra-passe", "guardar-otp" -> "conta ${contaPalavraPasse(p)} · $pedido"
+            "apagar-palavra-passe", "guardar-otp", "ver-otp" -> "conta ${contaPalavraPasse(p)} · $pedido"
             else -> ""
         }
     }
@@ -223,6 +228,7 @@ object Pedidos {
             }
             "apagar-palavra-passe" -> Partes("Apagar a palavra-passe de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             "guardar-otp" -> Partes("Guardar o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)
+            "ver-otp" -> Partes("Ver o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             else -> Partes("Pedido", p.optString("tipo"), null, null, null)
         }
     }

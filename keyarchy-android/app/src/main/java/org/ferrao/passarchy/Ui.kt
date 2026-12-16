@@ -11,11 +11,16 @@ import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
 import android.util.TypedValue
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -196,37 +201,126 @@ fun LinearLayout.botao(texto: String, estilo: Estilo = Estilo.TONAL, acao: (View
     return b
 }
 
-/**
- * Uma linha de lista: o texto principal e, por baixo, o secundário; com `acao`, tocável. O texto
- * fica na margem do cartão e o fundo do toque sai 8 dp para cada lado.
- */
-fun LinearLayout.linha(principal: String, secundario: String? = null, acao: ((View) -> Unit)? = null): LinearLayout {
-    val cores = Cores(context)
+/** Um botão à medida do texto, encostado à esquerda (o «Voltar» dos ecrãs de dentro). */
+fun LinearLayout.botaoCurto(texto: String, estilo: Estilo = Estilo.TONAL, acao: (View) -> Unit): Button {
+    val b = novoBotao(context, texto, estilo, acao)
+    addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = context.dp(8) })
+    return b
+}
+
+/** Uma linha de lista, só para ler: o texto principal e, por baixo, o secundário. */
+fun LinearLayout.linha(principal: String, secundario: String? = null): LinearLayout {
     val l = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(context.dp(8), context.dp(10), context.dp(8), context.dp(10))
-        addView(TextView(context).apply {
-            text = principal
-            textSize = 16f
-            setTextColor(cores.texto)
-        })
-        if (secundario != null) {
-            addView(TextView(context).apply {
-                text = secundario
-                textSize = 13f
-                setTextColor(cores.secundario)
-            })
-        }
-        if (acao != null) {
-            background = toque(cores.texto, null, forma(0xFFFFFFFF.toInt(), context.dp(12)))
-            setOnClickListener(acao)
-        }
+        setPadding(0, context.dp(10), 0, context.dp(10))
+        textos(principal, secundario)
     }
-    addView(l, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        marginStart = -context.dp(8)
-        marginEnd = -context.dp(8)
-    })
+    addView(l, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     return l
+}
+
+private fun LinearLayout.textos(principal: String, secundario: String?) {
+    val cores = Cores(context)
+    addView(TextView(context).apply {
+        text = principal
+        textSize = 16f
+        setTextColor(cores.texto)
+    })
+    if (secundario != null) {
+        addView(TextView(context).apply {
+            text = secundario
+            textSize = 13f
+            setTextColor(cores.secundario)
+        })
+    }
+}
+
+/** Uma linha que sai 16 dp para os lados, como os cartões, para o texto ficar na margem. */
+private fun LinearLayout.porLinha(l: View) {
+    clipChildren = false
+    addView(l, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        topMargin = context.dp(6)
+        marginStart = -context.dp(16)
+        marginEnd = -context.dp(16)
+    })
+}
+
+/**
+ * Uma linha que abre alguma coisa, com aspeto de botão: fundo de cartão, o texto principal, o
+ * secundário por baixo e a seta à direita.
+ */
+fun LinearLayout.linhaBotao(principal: String, secundario: String?, acao: (View) -> Unit): LinearLayout {
+    val cores = Cores(context)
+    val raio = context.dp(16)
+    val l = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+        background = toque(cores.texto, forma(cores.cartao, raio), forma(0xFFFFFFFF.toInt(), raio))
+        setOnClickListener(acao)
+        val coluna = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            textos(principal, secundario)
+        }
+        addView(coluna, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(TextView(context).apply {
+            text = "›"
+            textSize = 24f
+            setTextColor(cores.secundario)
+            setPadding(context.dp(12), 0, 0, 0)
+        })
+    }
+    porLinha(l)
+    return l
+}
+
+/** Uma linha de cartão com um botão à direita, para a ação mais usada dela. */
+fun LinearLayout.linhaComBotao(principal: String, botao: String, acao: (View) -> Unit): LinearLayout {
+    val l = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = forma(Cores(context).cartao, context.dp(16))
+        setPadding(context.dp(16), context.dp(8), context.dp(8), context.dp(8))
+        val texto = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            textos(principal, null)
+        }
+        addView(texto, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(
+            novoBotao(context, botao, Estilo.PRINCIPAL, acao),
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = context.dp(8) },
+        )
+    }
+    porLinha(l)
+    return l
+}
+
+/** Um campo de procura, com o fundo dos cartões; `mudou` recebe o texto a cada letra. */
+fun LinearLayout.campoProcura(dica: String, texto: String, mudou: (String) -> Unit): EditText {
+    val cores = Cores(context)
+    val campo = EditText(context).apply {
+        hint = dica
+        setText(texto)
+        setSingleLine()
+        imeOptions = EditorInfo.IME_ACTION_SEARCH
+        textSize = 16f
+        setTextColor(cores.texto)
+        setHintTextColor(cores.secundario)
+        background = forma(cores.cartao, context.dp(24))
+        setPadding(context.dp(16), context.dp(12), context.dp(16), context.dp(12))
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, inicio: Int, antes: Int, depois: Int) {}
+            override fun onTextChanged(s: CharSequence?, inicio: Int, antes: Int, depois: Int) {}
+            override fun afterTextChanged(s: Editable?) = mudou(s?.toString().orEmpty())
+        })
+    }
+    clipChildren = false
+    addView(campo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+        topMargin = context.dp(12)
+        marginStart = -context.dp(16)
+        marginEnd = -context.dp(16)
+    })
+    return campo
 }
 
 /** O que [pedirDedo] dá a `falha` quando o pedido do dedo se fecha sem decisão. */
