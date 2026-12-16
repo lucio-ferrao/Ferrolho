@@ -3,7 +3,8 @@
 // no disco) a palavra-passe submetida até se decidir na janelinha, e abre-a para perguntar. A
 // memória de sessão não é legível pelas páginas. O gesto de entrar (o botão em que se carregou à
 // mão, ou o Enter) fica no serviço, com a palavra-passe: aprende-se e esquece-se sem aprovação.
-// O código do OTP que vem com a palavra-passe fica aqui 30 s, para a página seguinte do site.
+// O código do OTP que vem com a palavra-passe fica aqui 30 s, para a página seguinte do site; na
+// página só do código, pede-se só o código.
 
 // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
 const api = globalThis.browser ?? globalThis.chrome;
@@ -43,6 +44,7 @@ function explicar(erro) {
       "sem-conta": "não há palavra-passe guardada para este site",
       recusado: "recusado no telemóvel",
       expirou: "ninguém aprovou a tempo",
+      "sem-otp": "não há código OTP guardado para este site",
     }[erro] || erro
   );
 }
@@ -71,6 +73,24 @@ async function preencher(site, url) {
   preenchidas[site] = { resumo: await resumo(r.palavra_passe), quando: Date.now(), utilizador: r.utilizador };
   await sessao.set({ preenchidas });
   return r;
+}
+
+// Só o código do OTP, para a página que só tem o campo dele: o telemóvel não entrega a palavra-passe.
+// Com várias contas com OTP no site, vai a que se preencheu ou se escreveu há pouco; sem nenhuma, o
+// preencher de sempre, em que o telemóvel escolhe a conta (e só se usa o código).
+async function codigo(site, url) {
+  const { preenchidas = {}, contas = {} } = await sessao.get(["preenchidas", "contas"]);
+  const recente = (x) => x && Date.now() - x.quando < LEMBRAR;
+  const conta = recente(preenchidas[site]) ? preenchidas[site].utilizador : recente(contas[site]) ? contas[site].valor : null;
+  await estado(`A pedir o código OTP de ${semEsquema(site)}: aprova no telemóvel…`, "…");
+  const r = await nativo({ acao: "otp", endereco: url, conta: conta || null });
+  if (r.erro === "varias-contas") {
+    const p = await preencher(site, url);
+    return p.erro ? p : p.codigo ? { codigo: p.codigo } : { erro: "sem-otp" };
+  }
+  const erro = r.erro === "sem-conta" ? "sem-otp" : r.erro;
+  await estado(erro ? `Sem código OTP: ${explicar(erro)}.` : `Código OTP preenchido em ${semEsquema(site)}.`, erro ? "!" : "");
+  return erro ? { erro } : r;
 }
 
 // O código do OTP deste site, se ainda estiver no prazo.
@@ -154,6 +174,10 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
   if (!site || !sender.tab) return;
   if (m.tipo === "preencher") {
     preencher(site, sender.url).then(responder);
+    return true;
+  }
+  if (m.tipo === "codigo") {
+    codigo(site, sender.url).then(responder);
     return true;
   }
   if (m.tipo === "otp") {

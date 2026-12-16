@@ -123,6 +123,16 @@ enum Comando {
         #[arg(long, default_value_t = 3600)]
         duracao: u32,
     },
+    /// O código do OTP da palavra-passe do `site` (com várias contas com OTP no site, a da `conta`),
+    /// sem a palavra-passe: um telemóvel aprova, e sai só o código, para ir direto a um comando:
+    /// `npm publish --otp "$(keyarchy otp --site https://www.npmjs.com)"`. Se lhe faltarem menos
+    /// de 5 s, espera pelo seguinte.
+    Otp {
+        #[arg(long)]
+        site: String,
+        #[arg(long)]
+        conta: Option<String>,
+    },
     /// Guarda no serviço uma palavra-passe lida do stdin (num terminal, sem eco) para o `site` e a
     /// `conta`; um telemóvel aprova. Por exemplo o token do gh:
     /// `gh auth token | keyarchy guardar --site https://api.github.com --conta lucio-ferrao`.
@@ -329,7 +339,9 @@ async fn historico(c: &tls::Cliente, passkey: Option<String>, aparelho: Option<S
                     .unwrap_or_else(|| "?".into());
                 format!("{} ({conta})", texto(&o["site"]))
             }
-            "apagar-palavra-passe" => format!("{} ({})", texto(&o["site"]), texto(&o["utilizador"])),
+            "apagar-palavra-passe" | "guardar-otp" | "ver-otp" => {
+                format!("{} ({})", texto(&o["site"]), texto(&o["utilizador"]))
+            }
             _ => String::new(),
         };
         let decisor = e["decisor"].as_str().map(|d| format!(", por {d}")).unwrap_or_default();
@@ -681,6 +693,12 @@ async fn correr(args: Args) -> Result<(), Erro> {
                 })
             );
         }
+        Comando::Otp { site, conta } => {
+            let c = cfg.cliente()?;
+            eprintln!("Keyarchy: aprova no telemóvel o código OTP de {site}");
+            let (codigo, _) = nativo::codigo_otp(&c, &site, conta.as_deref()).await.map_err(|e| explicar(e, &site))?;
+            println!("{}", codigo.as_str());
+        }
         Comando::Guardar { site, conta } => {
             use std::io::{IsTerminal, Read};
             let lido = if std::io::stdin().is_terminal() {
@@ -754,6 +772,7 @@ async fn correr(args: Args) -> Result<(), Erro> {
 fn explicar(e: String, site: &str) -> Erro {
     Erro::Invalido(match e.as_str() {
         "sem-conta" => format!("não há palavra-passe guardada para {site}"),
+        "varias-contas" => format!("há várias contas com OTP em {site}: diz qual com --conta"),
         "recusado" => "recusado no telemóvel".into(),
         "expirou" => "ninguém aprovou a tempo".into(),
         _ => e,

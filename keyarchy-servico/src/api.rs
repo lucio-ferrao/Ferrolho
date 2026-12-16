@@ -24,7 +24,7 @@
 //! | `POST /pedidos/preencher` | registados | `{endereco, chave, alvo?, contexto?, prazo_ms?}`: a palavra-passe do site, selada para `chave` |
 //! | `POST /pedidos/apagar-palavra-passe` | registados | `{id, prazo_ms?}` |
 //! | `POST /pedidos/guardar-otp` | registados | `{palavra_passe, otp, prazo_ms?}`: junta um OTP (`otpauth://` ou chave base32) a uma palavra-passe |
-//! | `POST /pedidos/ver-otp` | registados | `{palavra_passe, chave, prazo_ms?}`: o código do OTP deste período e o do seguinte, sem a palavra-passe, selados para `chave` |
+//! | `POST /pedidos/ver-otp` | registados | `{palavra_passe, chave, prazo_ms?}`, ou `{endereco, conta?, chave, prazo_ms?}` (a do site com OTP; várias → 409 `varias-contas`): o código do OTP deste período e o do seguinte, sem a palavra-passe, selados para `chave` |
 //! | `POST /palavras-passe/gesto` | registados | `{endereco, utilizador?, gesto?}`: o gesto de entrar das palavras-passe do site (sem aprovação: não é segredo) |
 //! | `GET /pedidos` | telemóvel | os pendentes |
 //! | `GET /pedidos/{id}` | registados | um pedido |
@@ -70,6 +70,7 @@ impl IntoResponse for Erro {
             Erro::Invalido(_) => (StatusCode::BAD_REQUEST, "invalido"),
             Erro::NaoEncontrado(_) => (StatusCode::NOT_FOUND, "nao-encontrado"),
             Erro::SemCredenciais => (StatusCode::NOT_FOUND, "sem-credenciais"),
+            Erro::VariasContas => (StatusCode::CONFLICT, "varias-contas"),
             Erro::Excluida => (StatusCode::CONFLICT, "excluida"),
             Erro::Fechado(_) => (StatusCode::GONE, "fechado"),
             Erro::Corrompido(_) | Erro::Io(_) => (StatusCode::INTERNAL_SERVER_ERROR, "interno"),
@@ -396,13 +397,21 @@ async fn guardar_otp(State(s): S, Extension(c): C, Json(r): Json<GuardarOtp>) ->
 
 #[derive(Deserialize)]
 struct VerOtp {
-    palavra_passe: String,
+    palavra_passe: Option<String>,
+    endereco: Option<String>,
+    conta: Option<String>,
     chave: String,
     prazo_ms: Option<u64>,
 }
 
 async fn ver_otp(State(s): S, Extension(c): C, Json(r): Json<VerOtp>) -> Resultado {
-    let id = s.pedir_ver_otp(&quem(&c), &r.palavra_passe, &r.chave, r.prazo_ms).await?;
+    let id = match (&r.palavra_passe, &r.endereco) {
+        (Some(id), None) => s.pedir_ver_otp(&quem(&c), id, &r.chave, r.prazo_ms).await?,
+        (None, Some(endereco)) => {
+            s.pedir_ver_otp_do_site(&quem(&c), endereco, r.conta.as_deref(), &r.chave, r.prazo_ms).await?
+        }
+        _ => return Err(Erro::Invalido("diz a palavra-passe ou o endereço".into())),
+    };
     ok(json!({ "pedido": id }))
 }
 

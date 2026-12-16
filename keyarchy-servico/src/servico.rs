@@ -604,7 +604,27 @@ pub fn comando_de(argumentos: &[String]) -> Option<String> {
     (c.len() <= 4000).then_some(c)
 }
 
+/// Um comando de shell (o texto de um `sh -c`) como o telemóvel o mostra: tal como é, sem aspas à
+/// volta, com os cuidados de `comando_de` (controlos e espaços seguidos à vista).
+pub fn comando_de_shell(fonte: &str) -> Option<String> {
+    let c = visiveis(fonte);
+    (c.len() <= 4000).then_some(c)
+}
+
 fn argumento(a: &str) -> String {
+    let saida = visiveis(a);
+    if !saida.is_empty() && saida.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,@%+".contains(c)) {
+        saida
+    } else if saida.contains('\'') && !saida.contains(['"', '$', '`', '\\', '!']) {
+        // Com plicas lê-se melhor entre aspas: "git-receive-pack 'x.git'".
+        format!("\"{saida}\"")
+    } else {
+        format!("'{}'", saida.replace('\'', r"'\''"))
+    }
+}
+
+/// O texto com os controlos como `\u{a}` e quatro ou mais espaços seguidos como `[4 espaços]`.
+fn visiveis(a: &str) -> String {
     let mut saida = String::new();
     let mut espacos = 0;
     let largar = |saida: &mut String, espacos: &mut usize| {
@@ -628,14 +648,7 @@ fn argumento(a: &str) -> String {
         }
     }
     largar(&mut saida, &mut espacos);
-    if !saida.is_empty() && saida.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,@%+".contains(c)) {
-        saida
-    } else if saida.contains('\'') && !saida.contains(['"', '$', '`', '\\', '!']) {
-        // Com plicas lê-se melhor entre aspas: "git-receive-pack 'x.git'".
-        format!("\"{saida}\"")
-    } else {
-        format!("'{}'", saida.replace('\'', r"'\''"))
-    }
+    saida
 }
 
 /// O rótulo de uma entrada do histórico selada para um telemóvel.
@@ -1745,6 +1758,36 @@ impl Servico {
             chave: chave.to_string(),
         };
         Ok(self.novo_pedido(&mut i, origem, operacao, prazo(prazo_ms)))
+    }
+
+    /// Pede o código do OTP da palavra-passe do site de `endereco` (como no preenchimento) que tem
+    /// OTP e, com `conta`, a dessa conta. Sem nenhuma, `SemCredenciais`; com várias, `VariasContas`,
+    /// sem dizer quais: a lista das contas não se mostra aos PCs.
+    pub async fn pedir_ver_otp_do_site(
+        &self,
+        quem: &str,
+        endereco: &str,
+        conta: Option<&str>,
+        chave: &str,
+        prazo_ms: Option<u64>,
+    ) -> Result<String, Erro> {
+        let site = origem_de(endereco)?;
+        let id = {
+            let i = self.interior.lock().await;
+            i.aparelho(quem)?;
+            let mut ids = i
+                .ficheiro
+                .palavras_passe
+                .iter()
+                .filter(|p| p.otp.is_some() && mesmo_site(&site, &p.site) && conta.is_none_or(|c| c == p.utilizador))
+                .map(|p| p.id.clone());
+            match (ids.next(), ids.next()) {
+                (Some(id), None) => id,
+                (None, _) => return Err(Erro::SemCredenciais),
+                _ => return Err(Erro::VariasContas),
+            }
+        };
+        self.pedir_ver_otp(quem, &id, chave, prazo_ms).await
     }
 
     /// As palavras-passe guardadas, sem elas; só os telemóveis as listam.

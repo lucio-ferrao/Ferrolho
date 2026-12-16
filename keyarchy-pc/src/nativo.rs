@@ -7,13 +7,19 @@
 //! - `{"acao":"preencher","endereco"}`: pede ao serviço a palavra-passe do site, entregue selada a
 //!   uma chave temporária deste processo, e devolve `{utilizador, palavra_passe, gesto, codigo}`,
 //!   com o gesto de entrar guardado com ela e o código do OTP deste momento, se houver.
+//! - `{"acao":"otp","endereco","conta"?}`: pede ao serviço só o código do OTP do site (sem a
+//!   palavra-passe) e devolve `{codigo, ate}`, com `ate` em milissegundos.
 //! - `{"acao":"guardar","endereco","utilizador","palavra_passe","gesto"?}`: pede para a guardar.
 //! - `{"acao":"gesto","endereco","utilizador"?,"gesto"?}`: muda (ou, sem gesto, esquece) o gesto
 //!   de entrar das palavras-passe do site e da conta, sem aprovação; devolve `{mudadas}`.
 //!
-//! Os erros vêm em `{"erro"}`: `sem-conta`, `recusado`, `expirou`, ou uma mensagem.
+//! Os erros vêm em `{"erro"}`: `sem-conta`, `varias-contas` (no `otp`, sem `conta`), `recusado`,
+//! `expirou`, ou uma mensagem.
 
-use std::io::{self, Read, Write};
+use std::{
+    io::{self, Read, Write},
+    time::Duration,
+};
 
 use keyarchy_servico::{
     cripto,
@@ -57,6 +63,7 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
     while let Some(m) = ler(&mut io::stdin().lock())? {
         let r = match m["acao"].as_str() {
             Some("preencher") => preencher(&cliente, &m).await,
+            Some("otp") => otp(&cliente, &m).await,
             Some("guardar") => guardar(&cliente, &m).await,
             Some("gesto") => gesto(&cliente, &m).await,
             _ => Err("ação desconhecida".to_string()),
@@ -105,6 +112,46 @@ pub async fn abrir(
     Ok((r, Zeroizing::new(palavra_passe)))
 }
 
+async fn otp(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
+    let endereco = m["endereco"].as_str().ok_or("falta o endereço")?;
+    let (codigo, ate) = codigo_otp(c, endereco, m["conta"].as_str()).await?;
+    Ok(json!({ "codigo": *codigo, "ate": ate * 1000 }))
+}
+
+/// O que tem de faltar a um código para se entregar esse e não o seguinte.
+const MARGEM_OTP: u64 = 5;
+
+/// Pede ao serviço só o código do OTP da palavra-passe do site (com `conta`, a dessa conta),
+/// entregue selado a uma chave temporária deste processo, e devolve-o com o segundo em que deixa
+/// de valer. Se lhe faltarem menos de 5 s, espera pelo período seguinte e entrega o seguinte, que
+/// vem no mesmo pedido.
+pub async fn codigo_otp(c: &tls::Cliente, endereco: &str, conta: Option<&str>) -> Result<(Zeroizing<String>, u64), String> {
+    let (temporaria, chave) = cripto::par_novo();
+    let mut corpo = json!({ "endereco": endereco, "chave": chave });
+    if let Some(conta) = conta {
+        corpo["conta"] = json!(conta);
+    }
+    let id = criar(c, "/pedidos/ver-otp", corpo).await?;
+    let r = esperar(c, &id).await?;
+    let fim = r["inicio"].as_u64().zip(r["periodo"].as_u64()).map(|(i, p)| (i + p, p));
+    let (fim, periodo) = fim.ok_or("o serviço não disse quando o código vale")?;
+    let agora = keyarchy_servico::agora();
+    if agora + MARGEM_OTP >= fim + periodo {
+        return Err("o código chegou tarde: pede outro".into());
+    }
+    let (n, ate) = if agora + MARGEM_OTP < fim {
+        (0, fim)
+    } else {
+        tokio::time::sleep(Duration::from_secs(fim.saturating_sub(agora))).await;
+        (1, fim + periodo)
+    };
+    let selado: cripto::Selado =
+        serde_json::from_value(r["codigos"][n].clone()).map_err(|_| "o serviço entregou mal o código do OTP")?;
+    let aberto = cripto::abrir_selado(&temporaria, &selado, &rotulo_codigo_otp(&chave)).map_err(|e| e.to_string())?;
+    let codigo = String::from_utf8(aberto.to_vec()).map_err(|_| "código que não é texto")?;
+    Ok((Zeroizing::new(codigo), ate))
+}
+
 async fn guardar(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
     let entrada = json!({
         "endereco": m["endereco"],
@@ -132,6 +179,7 @@ pub async fn criar(c: &tls::Cliente, caminho: &str, corpo: Value) -> Result<Stri
     match codigo {
         200..300 => r["pedido"].as_str().map(str::to_string).ok_or_else(|| "resposta sem pedido".into()),
         _ if r["erro"] == "sem-credenciais" => Err("sem-conta".into()),
+        _ if r["erro"] == "varias-contas" => Err("varias-contas".into()),
         _ => Err(r["mensagem"].as_str().map(str::to_string).unwrap_or(format!("erro {codigo}"))),
     }
 }

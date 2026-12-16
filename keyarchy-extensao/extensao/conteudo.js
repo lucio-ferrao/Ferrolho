@@ -5,7 +5,8 @@
 // fica na palavra-passe. O segredo pode estar num campo de palavra-passe ou num teclado virtual
 // numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões. Se a entrada tiver
 // OTP, o código vem com a palavra-passe e vai para o campo do código: o desta página, ou o da página
-// seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede-o.
+// seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede só o
+// código, sem a palavra-passe.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
@@ -228,14 +229,15 @@
     if (aPreencher || !temSegredo()) return;
     aPreencher = true;
     try {
+      // Só o campo do código: a página do OTP, depois da palavra-passe. Pede-se só o código.
+      if (!senhas().length && !teclados().length) {
+        const r = await api.runtime.sendMessage({ tipo: "codigo" });
+        if (r && r.codigo) porOtp(r.codigo);
+        return;
+      }
       // O fundo pede ao Keyarchy; o telemóvel escolhe a conta e aprova.
       const r = await api.runtime.sendMessage({ tipo: "preencher" });
       if (!r || r.erro) return;
-      // Só o campo do código: a página do OTP, depois da palavra-passe.
-      if (!senhas().length && !teclados().length) {
-        if (r.codigo) porOtp(r.codigo);
-        return;
-      }
       // O código do OTP, depois da conta e do segredo (um campo da conta pode chamar-se «código»):
       // nesta página, antes de o gesto entrar, ou na que aparecer a seguir.
       const otp = () => r.codigo && vigiarOtp(r.codigo, Date.now() + 30 * 1000);

@@ -141,7 +141,7 @@ fun Activity.aprovarPedido(
             },
             falhou,
             recusar,
-            if (comando) p.optString("comando") else Pedidos.contexto(p),
+            if (comando) Pedidos.legivel(p.optString("comando")) else Pedidos.contexto(p),
         )
     }
 }

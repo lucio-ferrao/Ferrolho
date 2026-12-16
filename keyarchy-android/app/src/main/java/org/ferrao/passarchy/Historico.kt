@@ -98,7 +98,7 @@ object Historico {
             "apagar-passkey" -> "Apagar a passkey" to "$site · ${Pedidos.nomeConta(op)}"
             "registar-aparelho" -> "Registar um aparelho" to op.optString("nome")
             "revogar-aparelho" -> "Revogar um aparelho" to op.optString("nome")
-            "autorizar" -> op.optString("servico") to "como ${op.optString("utilizador")}: ${op.optString("comando")}"
+            "autorizar" -> op.optString("servico") to "como ${op.optString("utilizador")}: ${Pedidos.legivel(op.optString("comando"))}"
             "ver-historico" -> "Ver o histórico" to op.optString("alvo")
             "guardar-palavras-passe" -> {
                 val entradas = op.optJSONArray("entradas") ?: JSONArray()

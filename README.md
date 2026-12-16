@@ -96,8 +96,12 @@ palavra-passe), o ecrã de entrada e o bloqueio do ecrã (palavra-passe vazia = 
 ### SSH
 
 Uma chave `ecdsa-sk` criada com `ssh-keygen -t ecdsa-sk` pela chave virtual e, para cada
-anfitrião, `SecurityKeyProvider <caminho>/libpassarchy_ssh.so` no `~/.ssh/config`. O telemóvel
-mostra o comando de quem chamou o ssh (por exemplo, `git push`) e o do próprio ssh.
+anfitrião, `SecurityKeyProvider <caminho>/libpassarchy_ssh.so` no `~/.ssh/config` (sem ele, a
+chave virtual assina, e o telemóvel não vê o comando). O telemóvel mostra o comando de quem chamou
+o ssh e o do próprio ssh, este só se acrescentar alguma coisa. Do git mostra o que faz ao
+repositório (`git push para lucio-ferrao/Keyarchy`, `git pull de …`), e do Claude Code só o comando
+que ele mandou correr, sem o invólucro em que o corre. A app mostra as mudanças de linha e a
+indentação dos comandos (no ssh e no `sudo`) como se escreveram.
 
 ### Palavras-passe
 
@@ -121,8 +125,12 @@ seguinte, selados para uma chave temporária da app. Daí em diante, cada
 preenchimento aprovado traz também o código desse momento, calculado no serviço; o segredo não sai
 de lá. A extensão põe o código no campo dele (`autocomplete="one-time-code"`, ou o único campo curto
 com nome de código) nessa página ou na seguinte do site, até 30 s depois; numa página só com o
-campo do código, Alt+Shift+P pede-o. Guardar outra palavra-passe na mesma entrada, ou mudá-la de
-site, perde o OTP (o telemóvel avisa), porque a entrada nova tem outra chave.
+campo do código, Alt+Shift+P pede só o código, sem a palavra-passe (com várias contas com OTP no
+site, a que se preencheu ou escreveu há pouco, ou então o telemóvel escolhe). Num programa do
+terminal, `keyarchy otp --site <site> [--conta <conta>]` escreve só o código, depois de o telemóvel
+aprovar, para ir direto ao comando: `npm publish --otp "$(keyarchy otp --site https://www.npmjs.com)"`;
+se faltarem menos de 5 s ao código, espera pelo seguinte. Guardar outra palavra-passe na mesma
+entrada, ou mudá-la de site, perde o OTP (o telemóvel avisa), porque a entrada nova tem outra chave.
 
 Para tokens de outros programas, `keyarchy guardar --site <site> --conta <conta>` guarda um segredo
 lido do stdin, e `keyarchy correr --site <site> --variavel <VAR> -- <comando>` corre o comando com

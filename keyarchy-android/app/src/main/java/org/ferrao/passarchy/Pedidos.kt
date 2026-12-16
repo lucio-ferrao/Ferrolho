@@ -170,7 +170,22 @@ object Pedidos {
      * O que levou a uma entrada, como o PC o diz (no ssh, o comando de quem o chamou e o do ssh),
      * uma linha cada; `null` se o pedido não o trouxer.
      */
-    fun contexto(p: JSONObject): String? = linhasContexto(p).takeIf { it.isNotEmpty() }?.joinToString("\n")
+    fun contexto(p: JSONObject): String? = linhasContexto(p).takeIf { it.isNotEmpty() }?.joinToString("\n") { legivel(it) }
+
+    /**
+     * Um comando como o PC o manda (`comando_de`), para se ler como se escreveu: `\u{a}` muda de
+     * linha e `[N espaços]` indenta. Mais de duas linhas em branco seguidas, ou mais de 8 espaços,
+     * ficam marcados, para nada se poder esconder fora da vista.
+     */
+    fun legivel(comando: String): String = comando
+        .replace(Regex("""(?:\\u\{a\})+""")) { m ->
+            val n = m.value.length / 5
+            if (n <= 3) "\n".repeat(n) else m.value
+        }
+        .replace(Regex("""\[(\d+) espaços\]""")) { m ->
+            val n = m.groupValues[1].toIntOrNull() ?: 0
+            if (n in 4..8) " ".repeat(n) else m.value
+        }
 
     fun nomeConta(c: JSONObject): String = c.campo("nome") ?: c.campo("nome_visivel") ?: "conta sem nome"
 
@@ -203,7 +218,7 @@ object Pedidos {
             )
             "revogar-aparelho" -> Partes("Revogar o aparelho", p.optString("nome"), null, null, null)
             "apagar-passkey" -> Partes("Apagar a passkey em", site, nomeConta(p), visivel(p), null)
-            "autorizar" -> Partes("${p.optString("servico")} como ${p.optString("utilizador")}", p.optString("comando"), null, null, null)
+            "autorizar" -> Partes("${p.optString("servico")} como ${p.optString("utilizador")}", legivel(p.optString("comando")), null, null, null)
             "ver-historico" -> Partes("Ver o histórico", p.optString("alvo"), null, null, null)
             "guardar-palavras-passe" -> {
                 val entradas = p.optJSONArray("entradas") ?: JSONArray()

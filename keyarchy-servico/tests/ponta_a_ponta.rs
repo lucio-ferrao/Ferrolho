@@ -1139,6 +1139,57 @@ async fn palavras_passe() {
         assert_eq!(String::from_utf8(aberto.to_vec()).unwrap(), codigo_otp(&otp, t));
     }
 
+    // Do PC, pelo site (como no preenchimento, num subdomínio serve) e, com várias contas com OTP,
+    // pela conta: o PC não vê a lista das palavras-passe, e o erro não diz quais são.
+    let ver_do_site = async |corpo: Value| -> (u16, Value) {
+        let (codigo, r) = c.pedir("POST", "/pedidos/ver-otp", Some(corpo)).await.unwrap();
+        (codigo, r)
+    };
+    let (temporaria, publica) = cripto::par_novo();
+    let (codigo, r) = ver_do_site(json!({ "endereco": "https://gist.github.com/x", "chave": publica })).await;
+    assert_eq!(codigo, 200, "{r}");
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{id}"), None).await;
+    assert_eq!(p["site"], "https://github.com");
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    let r = resultado(&c, &id).await["resultado"].clone();
+    assert!(r["entrega"].is_null(), "a palavra-passe veio: {r}");
+    let selado: cripto::Selado = serde_json::from_value(r["codigos"][0].clone()).unwrap();
+    let aberto = cripto::abrir_selado(&temporaria, &selado, &rotulo_codigo_otp(&publica)).unwrap();
+    assert_eq!(String::from_utf8(aberto.to_vec()).unwrap(), codigo_otp(&otp, r["inicio"].as_u64().unwrap()));
+    let (_, publica) = cripto::par_novo();
+    for (corpo, esperado) in [
+        (json!({ "endereco": "https://github.com", "conta": "outra" }), (404, "sem-credenciais")),
+        (json!({ "endereco": "https://exemplo.pt" }), (404, "sem-credenciais")),
+        (json!({ "endereco": "https://github.com", "palavra_passe": id_github }), (400, "invalido")),
+        (json!({}), (400, "invalido")),
+    ] {
+        let mut corpo = corpo;
+        corpo["chave"] = json!(publica);
+        let (codigo, r) = ver_do_site(corpo.clone()).await;
+        assert_eq!((codigo, r["erro"].as_str().unwrap_or_default()), esperado, "{corpo}");
+    }
+    let entradas = json!({ "entradas": [{ "endereco": "https://github.com", "utilizador": "bea", "segredo": "da bea" }] });
+    let r = pedir_ok(&c, "POST", "/pedidos/guardar-palavras-passe", Some(entradas)).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    let id_bea = lista.as_array().unwrap().iter().find(|p| p["utilizador"] == "bea").unwrap()["id"].clone();
+    let r = pedir_ok(&tc, "POST", "/pedidos/guardar-otp", Some(json!({ "palavra_passe": id_bea, "otp": uri }))).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+    let (codigo, r) = ver_do_site(json!({ "endereco": "https://github.com", "chave": publica })).await;
+    assert_eq!((codigo, r["erro"].as_str()), (409, Some("varias-contas")));
+    assert!(!r.to_string().contains("bea") && !r.to_string().contains("ana"), "{r}");
+    let (codigo, r) = ver_do_site(json!({ "endereco": "https://github.com", "conta": "bea", "chave": publica })).await;
+    assert_eq!(codigo, 200, "{r}");
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{}", r["pedido"].as_str().unwrap()), None).await;
+    assert_eq!(p["palavra_passe"], id_bea);
+    let r = pedir_ok(&c, "POST", "/pedidos/apagar-palavra-passe", Some(json!({ "id": id_bea }))).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+
     // Um telemóvel novo fica com cópia; revogado, as chaves mudam e o outro continua a abrir.
     let tel2 = Telemovel::novo("tablet");
     let id2 = registar_telemovel(&l, &pc, &tel2, Aprovador::Telemovel(&tel)).await;

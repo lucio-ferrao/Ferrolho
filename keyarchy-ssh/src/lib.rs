@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use keyarchy_servico::{Erro, autenticador, b64, de_b64, ficheiro::Identidade, processos, servico::comando_de, tls};
+use keyarchy_servico::{Erro, autenticador, b64, de_b64, ficheiro::Identidade, processos, servico::{comando_de, comando_de_shell}, tls};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -355,19 +355,64 @@ fn inteiro(d: &[u8]) -> Option<(Vec<u8>, &[u8])> {
 /// shell interativa (só o nome, sem argumentos) não diz nada e fica de fora.
 fn contexto() -> Result<Vec<String>, String> {
     let ssh = processos::pai_deste();
-    let mut linhas = vec![];
-    if let Some(avo) = processos::pai(ssh) {
-        let a = processos::argumentos(avo);
-        if a.len() > 1 {
-            linhas.push(mostrar(&a)?);
-        }
+    let quem = processos::pai(ssh).map(processos::argumentos).filter(|a| a.len() > 1);
+    linhas(quem.as_deref(), &processos::argumentos(ssh))
+}
+
+/// As linhas do contexto: o comando de quem chamou o ssh (o de dentro do invólucro do Claude Code)
+/// e o do ssh. O do git diz o que faz ao repositório (`git push para lucio-ferrao/Keyarchy`), e o
+/// ssh que já está à vista no comando de quem o chamou não se repete.
+fn linhas(quem: Option<&[String]>, ssh: &[String]) -> Result<Vec<String>, String> {
+    let quem = quem.map(mostrar).transpose()?;
+    if let Some((verbo, repositorio)) = git(ssh) {
+        let sentido = if verbo == "push" { "para" } else { "de" };
+        return Ok(match quem {
+            Some(q) if q.starts_with("git ") => vec![format!("{q} {sentido} {repositorio}")],
+            q => q.into_iter().chain([format!("git {verbo} {sentido} {repositorio}")]).collect(),
+        });
     }
-    linhas.push(mostrar(&processos::argumentos(ssh))?);
-    Ok(linhas)
+    let ssh = mostrar(ssh)?;
+    Ok(match quem {
+        Some(q) if q.contains(&ssh) => vec![q],
+        q => q.into_iter().chain([ssh]).collect(),
+    })
 }
 
 fn mostrar(argumentos: &[String]) -> Result<String, String> {
-    comando_de(argumentos).ok_or_else(|| "comando comprido demais para o mostrar no telemóvel".to_string())
+    match processos::do_claude_code(argumentos) {
+        Some(comando) => comando_de_shell(&comando),
+        None => comando_de(argumentos),
+    }
+    .ok_or_else(|| "comando comprido demais para o mostrar no telemóvel".to_string())
+}
+
+/// O que o git pede ao servidor pelo ssh, e em que repositório (sem `.git`): `git-receive-pack`
+/// (push), `git-upload-pack` (fetch, pull, clone) ou `git-upload-archive` (archive). Só o ssh tal
+/// como o git o chama (`ssh [-o SendEnv=GIT_PROTOCOL] [-p <porta>] <servidor> '<pedido>'`): com
+/// outras opções, mostra-se o ssh inteiro.
+fn git(ssh: &[String]) -> Option<(&'static str, String)> {
+    let [_, opcoes @ .., _servidor, pedido] = ssh else { return None };
+    let mut opcoes = opcoes.iter();
+    while let Some(o) = opcoes.next() {
+        match (o.as_str(), opcoes.next().map(String::as_str)) {
+            ("-o", Some("SendEnv=GIT_PROTOCOL")) => {}
+            ("-p", Some(porta)) if porta.parse::<u16>().is_ok() => {}
+            _ => return None,
+        }
+    }
+    let (servico, repositorio) = pedido.split_once(' ')?;
+    let verbo = match servico {
+        "git-receive-pack" => "push",
+        "git-upload-pack" => "fetch",
+        "git-upload-archive" => "archive",
+        _ => return None,
+    };
+    let repositorio = repositorio.strip_prefix('\'')?.strip_suffix('\'')?.trim_start_matches('/');
+    let repositorio = repositorio.strip_suffix(".git").unwrap_or(repositorio);
+    if repositorio.is_empty() || !repositorio.chars().all(|c| c.is_ascii_alphanumeric() || "-_./~".contains(c)) {
+        return None;
+    }
+    Some((verbo, repositorio.to_string()))
 }
 
 fn cliente(config: &Path) -> Result<tls::Cliente, Erro> {
@@ -538,6 +583,32 @@ mod testes {
         ponto.extend([0x22; 32]);
         assert_eq!(c, Criacao { ponto, id: vec![1, 2, 3], dados: dados.clone() });
         assert!(ler_criacao(&r, "ssh:outro").is_err());
+    }
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn contexto_do_git_e_do_claude_code() {
+        let push = args(&["ssh", "git@github.com", "git-receive-pack 'lucio-ferrao/Keyarchy.git'"]);
+        assert_eq!(linhas(Some(&args(&["git", "push"])), &push).unwrap(), ["git push para lucio-ferrao/Keyarchy"]);
+        let fetch = args(&["ssh", "-o", "SendEnv=GIT_PROTOCOL", "git@github.com", "git-upload-pack '/lucio-ferrao/x'"]);
+        assert_eq!(linhas(Some(&args(&["git", "pull", "--rebase"])), &fetch).unwrap(), ["git pull --rebase de lucio-ferrao/x"]);
+        assert_eq!(linhas(None, &fetch).unwrap(), ["git fetch de lucio-ferrao/x"]);
+        // Outras opções do ssh (um túnel, um proxy): o ssh inteiro.
+        let tunel = args(&["ssh", "-L", "80:x:80", "git@github.com", "git-upload-pack 'lucio-ferrao/x'"]);
+        assert_eq!(linhas(None, &tunel).unwrap(), ["ssh -L 80:x:80 git@github.com \"git-upload-pack 'lucio-ferrao/x'\""]);
+        // O ssh dentro do comando que o Claude Code mandou correr aparece uma vez só.
+        let fonte = "source /home/lef/.claude/shell-snapshots/snapshot-bash-1-a.sh 2>/dev/null || true && eval 'ssh solmaior '\"'\"'cd ~/solx && ls'\"'\"' 2>&1 | tail -15' < /dev/null && pwd -P >| /tmp/claude-1-cwd";
+        let claude = args(&["/bin/bash", "-c", fonte]);
+        let ssh = args(&["ssh", "solmaior", "cd ~/solx && ls"]);
+        assert_eq!(linhas(Some(&claude), &ssh).unwrap(), ["ssh solmaior 'cd ~/solx && ls' 2>&1 | tail -15"]);
+        let outro = args(&["ssh", "bo.solx.pt", "uptime"]);
+        assert_eq!(
+            linhas(Some(&args(&["make", "deploy"])), &outro).unwrap(),
+            ["make deploy", "ssh bo.solx.pt uptime"]
+        );
     }
 
     #[test]

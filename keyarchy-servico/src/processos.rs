@@ -4,6 +4,109 @@
 
 pub use sistema::{argumentos, pai, pai_deste};
 
+/// O comando que o Claude Code mandou correr, tirado do invólucro em que o corre:
+/// `bash -c 'source <…/.claude/shell-snapshots/…> … && eval '<comando>' [< /dev/null] && pwd -P >| <ficheiro>'`,
+/// cerca de 550 caracteres à volta do que interessa. Se o fim não for exatamente esse, `None`: o
+/// que vier depois do comando também corre, e mostra-se tudo.
+pub fn do_claude_code(argumentos: &[String]) -> Option<String> {
+    let [shell, c, fonte] = argumentos else { return None };
+    let shell = shell.rsplit('/').next().unwrap_or(shell);
+    if !matches!(shell, "bash" | "sh" | "zsh") || c != "-c" {
+        return None;
+    }
+    let snapshot = fonte.strip_prefix("source ")?.split(' ').next()?;
+    if !snapshot.contains("/.claude/shell-snapshots/") {
+        return None;
+    }
+    let (_, resto) = fonte.split_once(" && eval ")?;
+    let (comando, resto) = palavra(resto)?;
+    let resto = resto.trim_start();
+    let resto = resto.strip_prefix("< /dev/null").unwrap_or(resto).trim_start();
+    let ficheiro = resto.strip_prefix("&& pwd -P >| ")?;
+    if ficheiro.is_empty() || ficheiro.contains(|c: char| c.is_whitespace() || ";&|<>$`\\'\"(){}".contains(c)) {
+        return None;
+    }
+    Some(comando)
+}
+
+/// A primeira palavra de shell de `texto` (plicas, aspas e `\`), já sem eles, e o que fica depois.
+fn palavra(texto: &str) -> Option<(String, &str)> {
+    let mut saida = String::new();
+    let mut letras = texto.char_indices();
+    while let Some((i, c)) = letras.next() {
+        match c {
+            '\'' => loop {
+                match letras.next()? {
+                    (_, '\'') => break,
+                    (_, c) => saida.push(c),
+                }
+            },
+            '"' => loop {
+                match letras.next()? {
+                    (_, '"') => break,
+                    (_, '\\') => {
+                        let (_, c) = letras.next()?;
+                        if !"$`\"\\\n".contains(c) {
+                            saida.push('\\');
+                        }
+                        saida.push(c);
+                    }
+                    (_, c) => saida.push(c),
+                }
+            },
+            '\\' => saida.push(letras.next()?.1),
+            c if c.is_whitespace() => return Some((saida, &texto[i..])),
+            c => saida.push(c),
+        }
+    }
+    Some((saida, ""))
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    const ANTES: &str = "source /home/lef/.claude/shell-snapshots/snapshot-bash-1796911835994-8hegxx.sh 2>/dev/null || true && \\builtin shopt -u extglob 2>/dev/null || true && { \\builtin unalias -- 'which'; \\builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \\builtin unalias -- 'unsetenv'; \\builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval ";
+
+    fn bash(fonte: &str) -> Vec<String> {
+        vec!["/bin/bash".into(), "-c".into(), fonte.into()]
+    }
+
+    #[test]
+    fn comando_dentro_do_involucro_do_claude_code() {
+        let interior = r#"'ssh solmaior '"'"'cd ~/solx && aws/distribute bo1 a7da5ce4'"'"' 2>&1 | tail -15'"#;
+        let fim = " < /dev/null && pwd -P >| /home/lef/.cache/claude-tmp/claude-1e73-cwd";
+        assert_eq!(
+            do_claude_code(&bash(&format!("{ANTES}{interior}{fim}"))).as_deref(),
+            Some("ssh solmaior 'cd ~/solx && aws/distribute bo1 a7da5ce4' 2>&1 | tail -15")
+        );
+        // Sem o `< /dev/null` (quando o comando lê do stdin), e com aspas e mudanças de linha.
+        let interior = "'echo \"a b\"\ncat <<EOF\nx\nEOF'";
+        let fim = " && pwd -P >| /home/lef/.cache/claude-tmp/claude-ab12-cwd";
+        assert_eq!(
+            do_claude_code(&bash(&format!("{ANTES}{interior}{fim}"))).as_deref(),
+            Some("echo \"a b\"\ncat <<EOF\nx\nEOF")
+        );
+    }
+
+    #[test]
+    fn fora_do_involucro_mostra_se_tudo() {
+        let fim = " < /dev/null && pwd -P >| /tmp/claude-cwd";
+        for fonte in [
+            // Depois do comando, mais alguma coisa que também corre.
+            format!("{ANTES}'ls' < /dev/null && pwd -P >| /tmp/x && rm -f y"),
+            format!("{ANTES}'ls' ; rm -f y{fim}"),
+            format!("{ANTES}'ls' < /dev/null && pwd -P >| $(rm y)"),
+            // Outro script, sem o snapshot do Claude Code.
+            format!("source /tmp/x.sh && eval 'ls'{fim}"),
+            "ls -la".to_string(),
+        ] {
+            assert_eq!(do_claude_code(&bash(&fonte)), None, "{fonte}");
+        }
+        assert_eq!(do_claude_code(&["python3".into(), "-c".into(), format!("{ANTES}'ls'{fim}")]), None);
+    }
+}
+
 /// No Linux: pelo `/proc`.
 #[cfg(unix)]
 mod sistema {

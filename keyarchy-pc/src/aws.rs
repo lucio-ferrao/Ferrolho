@@ -5,7 +5,10 @@
 
 use std::path::Path;
 
-use keyarchy_servico::{processos, servico::comando_de};
+use keyarchy_servico::{
+    processos,
+    servico::{comando_de, comando_de_shell},
+};
 use ring::hmac;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -159,6 +162,9 @@ pub fn contexto() -> Vec<String> {
 }
 
 fn mostrar(mut argumentos: Vec<String>) -> Option<String> {
+    if let Some(comando) = processos::do_claude_code(&argumentos) {
+        return comando_de_shell(&comando);
+    }
     if let Some(nome) = argumentos.first().and_then(|p| Path::new(p).file_name()) {
         argumentos[0] = nome.to_string_lossy().into_owned();
     }

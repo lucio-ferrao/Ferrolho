@@ -32,6 +32,8 @@ pub enum Erro {
     NaoEncontrado(String),
     /// Não há passkeys para este site.
     SemCredenciais,
+    /// Há várias contas do site que servem e não se disse qual.
+    VariasContas,
     /// Já existe uma passkey da lista de exclusão.
     Excluida,
     /// O pedido já não está pendente.
@@ -48,6 +50,7 @@ impl fmt::Display for Erro {
                 write!(f, "{m}")
             }
             Erro::SemCredenciais => write!(f, "não há passkeys para este site"),
+            Erro::VariasContas => write!(f, "há várias contas neste site: diz qual"),
             Erro::Excluida => write!(f, "já existe uma passkey desta conta"),
             Erro::Io(e) => write!(f, "{e}"),
         }
