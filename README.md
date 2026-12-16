@@ -100,8 +100,9 @@ anfitrião, `SecurityKeyProvider <caminho>/libpassarchy_ssh.so` no `~/.ssh/confi
 chave virtual assina, e o telemóvel não vê o comando). O telemóvel mostra o comando de quem chamou
 o ssh e o do próprio ssh, este só se acrescentar alguma coisa. Do git mostra o que faz ao
 repositório (`git push para lucio-ferrao/Keyarchy`, `git pull de …`), e do Claude Code só o comando
-que ele mandou correr, sem o invólucro em que o corre. A app mostra as mudanças de linha e a
-indentação dos comandos (no ssh e no `sudo`) como se escreveram.
+que ele mandou correr, sem o invólucro em que o corre. A app mostra os comandos (no ssh, no `sudo`
+e no `keyarchy correr`) como se escreveram: as mudanças de linha, a indentação e as plicas dentro
+de um `bash -c '…'`. No `keyarchy correr`, o pedido diz «Usar o token de <site>» e o comando.
 
 ### Palavras-passe
 
@@ -161,7 +162,9 @@ as ações em botões. Os aparelhos e o avançado têm ecrãs próprios. Tudo o 
 um código, pede o dedo de cada vez.
 
 A versão final compila-se e assina-se no GitHub Actions (`.github/workflows/android.yml`), com a
-chave de assinatura e o `google-services.json` só nos segredos do repositório. Localmente,
+chave de assinatura e o `google-services.json` só nos segredos do repositório;
+`keyarchy-android/apk-da-ci.sh <commit>` (com o `GH_TOKEN`, pelo `keyarchy correr`) espera por ela e
+descarrega o APK para `keyarchy-android/build/ci/`. Localmente,
 `./gradlew assembleDebug` em `keyarchy-android`, com o `google-services.json` em
 `keyarchy-android/app/` (fora do git); sem ele a app funciona, mas só vê os pedidos ao abrir.
 

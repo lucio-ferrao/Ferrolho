@@ -116,7 +116,7 @@ object Pedidos {
                 "Importar ${entradas?.length() ?: 0} palavras-passe"
             }
         }
-        "preencher" -> "Preencher a palavra-passe de ${site(p.optString("site"))}"
+        "preencher" -> "${acaoPreencher(p)} ${site(p.optString("site"))}"
         "apagar-palavra-passe" -> "Apagar a palavra-passe de ${site(p.optString("site"))}"
         "guardar-otp" -> "Guardar o código OTP de ${site(p.optString("site"))}"
         "ver-otp" -> "Ver o código OTP de ${site(p.optString("site"))}"
@@ -170,14 +170,23 @@ object Pedidos {
      * O que levou a uma entrada, como o PC o diz (no ssh, o comando de quem o chamou e o do ssh),
      * uma linha cada; `null` se o pedido não o trouxer.
      */
+    /**
+     * Com contexto, o preenchimento é o do `keyarchy correr` (ou do `keyarchy aws`): o segredo não
+     * vai para um campo, vai para o comando que o contexto mostra.
+     */
+    fun acaoPreencher(p: JSONObject): String =
+        if (linhasContexto(p).isEmpty()) "Preencher a palavra-passe de" else "Usar o token de"
+
     fun contexto(p: JSONObject): String? = linhasContexto(p).takeIf { it.isNotEmpty() }?.joinToString("\n") { legivel(it) }
 
     /**
      * Um comando como o PC o manda (`comando_de`), para se ler como se escreveu: `\u{a}` muda de
-     * linha e `[N espaços]` indenta. Mais de duas linhas em branco seguidas, ou mais de 8 espaços,
+     * linha, `[N espaços]` indenta e a plica dentro de plicas (`'\''`) fica só plica, como no
+     * script de um `bash -c '…'`. Mais de duas linhas em branco seguidas, ou mais de 8 espaços,
      * ficam marcados, para nada se poder esconder fora da vista.
      */
     fun legivel(comando: String): String = comando
+        .replace("'\\''", "'")
         .replace(Regex("""(?:\\u\{a\})+""")) { m ->
             val n = m.value.length / 5
             if (n <= 3) "\n".repeat(n) else m.value
@@ -239,7 +248,7 @@ object Pedidos {
             "preencher" -> {
                 val contas = p.optJSONArray("contas")
                 val uma = contas?.takeIf { it.length() == 1 }?.getJSONObject(0)
-                Partes("Preencher a palavra-passe de", site(p.optString("site")), uma?.let(::contaPalavraPasse), null, null)
+                Partes(acaoPreencher(p), site(p.optString("site")), uma?.let(::contaPalavraPasse), null, null)
             }
             "apagar-palavra-passe" -> Partes("Apagar a palavra-passe de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             "guardar-otp" -> Partes("Guardar o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)

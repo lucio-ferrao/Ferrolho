@@ -196,7 +196,11 @@ class Aprovar : Activity() {
             partes.nomeVisivel?.let { linha(it, 18f, cores.secundario) }
             conta = contas?.firstOrNull()?.first
         }
-        Pedidos.contexto(p)?.let { linha(it, 18f, cores.texto, cima = 20, mono = true) }
+        Pedidos.contexto(p)?.let {
+            val comando = p.optString("tipo") == "preencher"
+            if (comando) linha("no comando", 18f, cores.secundario, cima = 20)
+            linha(it, 18f, cores.texto, cima = if (comando) 0 else 20, mono = true)
+        }
         partes.pormenor?.let { linha(it, 13f, cores.secundario, cima = 20, mono = true) }
 
         val situacao = p.optString("situacao")
