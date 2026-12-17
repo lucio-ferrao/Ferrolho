@@ -8,7 +8,7 @@ on:
   push:
     branches: [main]
     paths:
-      - keyarchy-android/**
+      - ferrolho-android/**
       - .github/workflows/android.yml
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: keyarchy-android
+        working-directory: ferrolho-android
     steps:
       - uses: actions/checkout@v4
 
@@ -33,12 +33,12 @@ jobs:
           KEYSTORE: ${{ secrets.PASSARCHY_KEYSTORE }}
           GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/keyarchy.jks"
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/ferrolho.jks"
           echo "$GOOGLE_SERVICES" | base64 -d > app/google-services.json
 
       - name: Compilar
         env:
-          PASSARCHY_KEYSTORE: ${{ runner.temp }}/keyarchy.jks
+          PASSARCHY_KEYSTORE: ${{ runner.temp }}/ferrolho.jks
           PASSARCHY_KEYSTORE_SENHA: ${{ secrets.PASSARCHY_KEYSTORE_SENHA }}
         run: ./gradlew --no-daemon assembleRelease
 
@@ -55,10 +55,10 @@ jobs:
 
       - name: Apagar a chave
         if: always()
-        run: rm -f "$RUNNER_TEMP/keyarchy.jks" app/google-services.json
+        run: rm -f "$RUNNER_TEMP/ferrolho.jks" app/google-services.json
 
       - uses: actions/upload-artifact@v4
         with:
-          name: keyarchy-release
-          path: keyarchy-android/app/build/outputs/apk/release/app-release.apk
+          name: ferrolho-release
+          path: ferrolho-android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30

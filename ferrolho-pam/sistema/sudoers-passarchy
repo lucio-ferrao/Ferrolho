@@ -1,0 +1,8 @@
+# Ferrolho: cada sudo de UTILIZADOR (troca pelo teu) pede autorização, para o telemóvel ver todos os comandos (sem os
+# 5 minutos em que o sudo se lembra da autenticação).
+Defaults:UTILIZADOR timestamp_timeout=0
+
+# O sudo procura os comandos só nas pastas do sistema, e não no PATH do utilizador: o telemóvel
+# mostra «sudo pacman …», e é mesmo o /usr/bin/pacman que corre, não um que se tenha posto antes
+# no PATH.
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/bin"

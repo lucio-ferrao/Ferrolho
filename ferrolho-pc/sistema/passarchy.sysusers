@@ -1,0 +1,2 @@
+# Passarchy: o utilizador do serviço da chave de segurança virtual (/etc/sysusers.d/passarchy.conf).
+u passarchy - "Ferrolho (chave de segurança virtual)" /var/lib/passarchy /usr/bin/nologin

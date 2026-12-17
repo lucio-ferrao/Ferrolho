@@ -1,0 +1,42 @@
+# Passarchy: a chave de segurança virtual, com a identidade própria em /var/lib/passarchy.
+[Unit]
+Description=Ferrolho: chave de segurança virtual
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=passarchy
+Group=passarchy
+ExecStart=/usr/local/bin/ferrolho --config /var/lib/passarchy chave
+Restart=always
+RestartSec=5
+StateDirectory=passarchy
+StateDirectoryMode=0700
+UMask=0077
+
+# Dos aparelhos, só o /dev/uhid; o resto do sistema só em leitura, e sem /home.
+DevicePolicy=closed
+DeviceAllow=/dev/uhid rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O pacote do gestor de passkeys, registado sem assinatura no modo de programador:
+     Add-AppxPackage -Register AppxManifest.xml. Segue o exemplo PasskeyManager da Microsoft.
+     O Class Id é o CLSID de ferrolho-windows/src/gestor.rs. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap rescap com">
+
+  <Identity Name="org.ferrao.passarchy" Publisher="CN=Passarchy" Version="0.1.0.0" ProcessorArchitecture="arm64" />
+
+  <Properties>
+    <DisplayName>Ferrolho</DisplayName>
+    <PublisherDisplayName>Ferrolho</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.26100.0" MaxVersionTested="10.0.26200.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="pt-PT" />
+  </Resources>
+
+  <Applications>
+    <Application Id="Passarchy" Executable="ferrolho-gestor.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Ferrolho"
+        Description="Passkeys aprovadas no telemóvel"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="ferrolho-gestor.exe" Arguments="-PluginActivated" DisplayName="Ferrolho">
+              <com:Class Id="d2985431-bcc7-4d22-b451-eb63e6160728" DisplayName="Ferrolho" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

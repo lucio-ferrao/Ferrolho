@@ -1,0 +1,67 @@
+{
+  "manifest_version": 3,
+  "name": "Ferrolho",
+  "version": "0.5",
+  "description": "Palavras-passe guardadas no Ferrolho: preenchidas e guardadas com aprovação no telemóvel.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqtC2MJJSqdlDpJCpfNCwbiW5h4oTlimMfBQoG8AikMnTYUSotclTUh4TD1InLWAJ7/oBujc4aAEWPw2zYB7hC19digRKTzdmJJEJX1qKkwD3C3BnUlqlcuycdAqvr896lrSwsV4SGZB4GKA93qLV209uGZPeXpeixRwho/13yvHAXpCPQ0Rb/zANYGncQoSBk7oWEOPhClMcORobaE6E2DlOC+qI3OQ3+k7QFTvFPYFu0y313qYbKAJb0wQFt0C+i3D1GqlMDDRXWDAV5oEO4PB3wAAXrglhZerDEswHDVObdZm2Dup94pN4g8uErfkdG+9z82z+V5mug4pHFNTTiQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "alarms"
+  ],
+  "background": {
+    "service_worker": "fundo.js",
+    "scripts": [
+      "fundo.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "conteudo.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Ferrolho",
+    "default_popup": "janela.html",
+    "default_icon": {
+      "16": "icones/16.png",
+      "32": "icones/32.png",
+      "48": "icones/48.png"
+    }
+  },
+  "icons": {
+    "16": "icones/16.png",
+    "32": "icones/32.png",
+    "48": "icones/48.png",
+    "128": "icones/128.png"
+  },
+  "commands": {
+    "preencher": {
+      "suggested_key": {
+        "default": "Alt+Shift+P"
+      },
+      "description": "Preencher a palavra-passe desta página"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "ferrolho@ferrao.org",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "browsingActivity"
+        ]
+      }
+    }
+  }
+}
