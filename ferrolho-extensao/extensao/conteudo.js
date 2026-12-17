@@ -1,18 +1,20 @@
 // O lado da página, em cada frame: preenche a palavra-passe quando se pede (Alt+Shift+P, na página
-// ou pelo atalho do browser) e repara nas que se submetem, para o fundo as oferecer para guardar.
+// ou pelo atalho do browser), só a conta (Alt+Shift+C) ou só o código (Alt+Shift+O), e repara nas que se submetem, para o fundo as oferecer para guardar.
 // Depois de preencher, entra como se entrou da última vez à mão neste site: carrega no mesmo botão,
 // ou faz o que o Enter faz. Sem gesto aprendido, ou sem um botão igual, só preenche, e o cursor
 // fica na palavra-passe. O segredo pode estar num campo de palavra-passe ou num teclado virtual
 // numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões. Se a entrada tiver
 // OTP, o código vem com a palavra-passe e vai para o campo do código: o desta página, ou o da página
 // seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede só o
-// código, sem a palavra-passe. A janelinha tem também um botão só para a conta e outro só para o
-// código, que preenchem o campo com o cursor ou o que reconhecem.
+// código, sem a palavra-passe. Os da conta e do código, e os botões iguais da janelinha, preenchem o
+// campo com o cursor ou o que reconhecem.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
   const api = globalThis.browser ?? globalThis.chrome;
-  const atalho = (e) => e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === "KeyP";
+  // Os atalhos na página, pela tecla: o que preenchem.
+  const ATALHOS = { KeyC: "conta", KeyP: null, KeyO: "codigo" };
+  const atalho = (e) => e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code in ATALHOS;
 
   const visivel = (el) => {
     const r = el.getBoundingClientRect();
@@ -324,29 +326,27 @@
       if (!atalho(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      preencher();
+      pedir(ATALHOS[e.code]);
     },
     true,
   );
-  // O atalho do browser e os botões da janelinha (conta, palavra-passe, código): responde só quem
-  // tem onde preencher. O atalho e o botão da palavra-passe preenchem como o Alt+Shift+P.
-  // O esquecer da janelinha passa por aqui para o fundo saber de que site é (sender.url): da página,
-  // e dos frames com palavra-passe.
+
+  // Conta, palavra-passe ou código; sem `que`, o Alt+Shift+P. Devolve se havia onde preencher.
+  function pedir(que) {
+    if (que === "conta" || que === "codigo") {
+      const campo = que === "conta" ? campoSoConta() : campoCodigo();
+      if (!campo) return false;
+      umaVez(() => (que === "conta" ? preencherConta(campo) : preencherCodigo(campo)));
+      return true;
+    }
+    if (que === "palavra-passe" ? !senhas().length && !teclados().length : !temSegredo()) return false;
+    preencher();
+    return true;
+  }
+
+  // Os atalhos do browser e os botões da janelinha: responde só quem tem onde preencher.
   api.runtime.onMessage.addListener((m, _remetente, responder) => {
-    if (m.tipo === "esquecer-gesto") {
-      if (window === window.top || temSegredo()) api.runtime.sendMessage({ tipo: "esquecer-gesto" });
-      return;
-    }
-    if (m.tipo !== "atalho") return;
-    if (m.que === "conta" || m.que === "codigo") {
-      const campo = m.que === "conta" ? campoSoConta() : campoCodigo();
-      if (!campo) return;
-      umaVez(() => (m.que === "conta" ? preencherConta(campo) : preencherCodigo(campo)));
-    } else {
-      if (m.que === "palavra-passe" ? !senhas().length && !teclados().length : !temSegredo()) return;
-      preencher();
-    }
-    responder(true);
+    if (m.tipo === "atalho" && pedir(m.que)) responder(true);
   });
 
   // Ao submeter: a palavra-passe escrita (num registo ou numa mudança, a nova) vai ao fundo, que

@@ -127,7 +127,9 @@ preenchimento aprovado traz também o código desse momento, calculado no servi�
 de lá. A extensão põe o código no campo dele (`autocomplete="one-time-code"`, ou o único campo curto
 com nome de código) nessa página ou na seguinte do site, até 30 s depois; numa página só com o
 campo do código, Alt+Shift+P pede só o código, sem a palavra-passe (com várias contas com OTP no
-site, a que se preencheu ou escreveu há pouco, ou então o telemóvel escolhe). Num programa do
+site, a que se preencheu ou escreveu há pouco, ou então o telemóvel escolhe). Alt+Shift+C (botão
+«Conta») preenche só a conta, mesmo sem campo de palavra-passe, e Alt+Shift+O (botão «Código») só
+o código, no campo com o cursor ou no que se reconhece. Num programa do
 terminal, `ferrolho otp --site <site> [--conta <conta>]` escreve só o código, depois de o telemóvel
 aprovar, para ir direto ao comando: `npm publish --otp "$(ferrolho otp --site https://www.npmjs.com)"`;
 se faltarem menos de 5 s ao código, espera pelo seguinte. Guardar outra palavra-passe na mesma

@@ -188,13 +188,13 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
   if (m.tipo === "otp-usado") otpUsado(site);
   if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m, sender.tab);
   if (m.tipo === "falhou") falhou(site);
-  if (m.tipo === "esquecer-gesto") gesto(site, null, null);
   if (m.tipo === "conta" && m.utilizador) contaVista(site, m.utilizador);
 });
 
-// O atalho do browser (o que a pessoa carrega): pede o preenchimento à página.
+// Os atalhos do browser (os que a pessoa carrega): pedem o preenchimento à página.
+const COMANDOS = { preencher: undefined, "preencher-conta": "conta", "preencher-codigo": "codigo" };
 api.commands.onCommand.addListener((comando, tab) => {
-  if (comando === "preencher" && tab) api.tabs.sendMessage(tab.id, { tipo: "atalho" }).catch(() => {});
+  if (comando in COMANDOS && tab) api.tabs.sendMessage(tab.id, { tipo: "atalho", que: COMANDOS[comando] }).catch(() => {});
 });
 
 api.alarms.onAlarm.addListener((a) => {

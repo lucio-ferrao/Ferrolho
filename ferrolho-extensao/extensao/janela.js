@@ -25,7 +25,7 @@ $("guardar").addEventListener("click", () => {
   $("pergunta").hidden = true;
 });
 // Preencher pelo rato, ao separador aberto: a conta, a palavra-passe (o mesmo pedido que o
-// Alt+Shift+P) ou o código. Só os frames com onde o pôr respondem.
+// Alt+Shift+P) ou o código, como os atalhos. Só os frames com onde o pôr respondem.
 for (const [botao, que] of [["preencher-conta", "conta"], ["preencher", "palavra-passe"], ["preencher-codigo", "codigo"]]) {
   $(botao).addEventListener("click", async () => {
     const [aba] = await api.tabs.query({ active: true, currentWindow: true });
@@ -33,13 +33,6 @@ for (const [botao, que] of [["preencher-conta", "conta"], ["preencher", "palavra
     $("sem-campo").hidden = Boolean(r);
   });
 }
-// O gesto de entrar aprendido neste site: o pedido vai pela página, porque é o browser que diz ao
-// fundo de que site vem.
-$("esquecer-botao").addEventListener("click", async () => {
-  const [aba] = await api.tabs.query({ active: true, currentWindow: true });
-  if (aba) await api.tabs.sendMessage(aba.id, { tipo: "esquecer-gesto" }).catch(() => {});
-  $("esquecido").hidden = false;
-});
 $("agora-nao").addEventListener("click", () => {
   api.runtime.sendMessage({ tipo: "esquecer" });
   window.close();

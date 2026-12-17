@@ -15,10 +15,13 @@
   .botoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
   button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--linha); background: transparent; color: var(--texto); cursor: pointer; }
   button.principal { background: var(--botao); color: var(--botao-texto); border-color: var(--botao); }
+  h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 16px; font-weight: 600; }
+  h1 img { width: 24px; height: 24px; border-radius: 4px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
+  <h1><img src="icones/48.png" alt="">Ferrolho</h1>
   <div id="pergunta" hidden>
     <p>Guardar a palavra-passe de</p>
     <p class="site" id="site"></p>
@@ -37,11 +40,6 @@
       <button id="preencher-codigo" class="principal">Código</button>
     </div>
     <p class="secundario" id="sem-campo" hidden>Não encontrei o campo: põe o cursor nele e carrega outra vez.</p>
-    <p class="secundario">A palavra-passe também com Alt+Shift+P. Ao submeteres uma palavra-passe nova, esta janela pergunta se a guardas.</p>
-    <div class="botoes">
-      <button id="esquecer-botao">Esquecer o botão deste site</button>
-    </div>
-    <p class="secundario" id="esquecido" hidden>Esquecido: da próxima vez só preenche, até entrares à mão.</p>
   </div>
   <script src="janela.js"></script>
 </body>
