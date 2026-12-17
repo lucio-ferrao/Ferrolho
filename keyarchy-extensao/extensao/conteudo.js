@@ -6,7 +6,8 @@
 // numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões. Se a entrada tiver
 // OTP, o código vem com a palavra-passe e vai para o campo do código: o desta página, ou o da página
 // seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede só o
-// código, sem a palavra-passe.
+// código, sem a palavra-passe. A janelinha tem também um botão só para a conta e outro só para o
+// código, que preenchem o campo com o cursor ou o que reconhecem.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
@@ -209,9 +210,31 @@
     return r.length === 1 ? r[0] : null;
   }
 
+  // O campo com o cursor, se for de escrever: o botão da janelinha não o tira à página.
+  function focado(tipos) {
+    const a = document.activeElement;
+    return a instanceof HTMLInputElement && tipos.includes(a.type) && visivel(a) && !a.disabled && !a.readOnly ? a : null;
+  }
+
+  // Para os botões da janelinha. A conta: o campo com o cursor, o da conta junto da palavra-passe,
+  // ou, sem ela (o primeiro passo de uma entrada em dois), o marcado como conta, o de email ou o
+  // único campo de texto. O código: o campo com o cursor, ou o que se reconhece como do OTP.
+  function campoSoConta() {
+    const f = focado(["text", "email", "tel"]);
+    if (f) return f;
+    const s = senhas();
+    if (s.length) return campoConta(s[0]);
+    const campos = [...document.querySelectorAll("input")].filter((i) => deTexto(i) && visivel(i) && !i.disabled && !i.readOnly);
+    return (
+      campos.find((i) => /username|email/.test(i.autocomplete)) ||
+      campos.find((i) => i.type === "email") ||
+      (campos.length === 1 ? campos[0] : null)
+    );
+  }
+  const campoCodigo = () => focado(["text", "tel", "number"]) || campoOtp();
+
   // Preenche o código no campo do OTP, se o houver e estiver vazio; devolve se o fez.
-  function porOtp(codigo) {
-    const campo = campoOtp();
+  function porOtp(codigo, campo = campoOtp()) {
     if (!campo || campo.value) return false;
     escrever(campo, codigo);
     campo.focus();
@@ -235,6 +258,30 @@
 
   let aPreencher = false;
   const temSegredo = () => senhas().length > 0 || teclados().length > 0 || Boolean(campoOtp());
+  async function umaVez(f) {
+    if (aPreencher) return;
+    aPreencher = true;
+    try {
+      await f();
+    } finally {
+      aPreencher = false;
+    }
+  }
+
+  // Só a conta: o telemóvel aprova o preencher de sempre e escolhe a conta; a palavra-passe não se usa.
+  async function preencherConta(campo) {
+    const r = await api.runtime.sendMessage({ tipo: "preencher", so: "conta" });
+    if (r && !r.erro && r.utilizador) escrever(campo, r.utilizador);
+  }
+
+  // Só o código, no campo dado, mesmo que já tenha alguma coisa.
+  async function preencherCodigo(campo) {
+    const r = await api.runtime.sendMessage({ tipo: "codigo" });
+    if (!r || !r.codigo) return;
+    escrever(campo, "");
+    porOtp(r.codigo, campo);
+  }
+
   async function preencher() {
     if (aPreencher || !temSegredo()) return;
     aPreencher = true;
@@ -281,7 +328,8 @@
     },
     true,
   );
-  // O atalho do browser e o botão da janelinha: responde só quem tem onde preencher.
+  // O atalho do browser e os botões da janelinha (conta, palavra-passe, código): responde só quem
+  // tem onde preencher. O atalho e o botão da palavra-passe preenchem como o Alt+Shift+P.
   // O esquecer da janelinha passa por aqui para o fundo saber de que site é (sender.url): da página,
   // e dos frames com palavra-passe.
   api.runtime.onMessage.addListener((m, _remetente, responder) => {
@@ -289,8 +337,15 @@
       if (window === window.top || temSegredo()) api.runtime.sendMessage({ tipo: "esquecer-gesto" });
       return;
     }
-    if (m.tipo !== "atalho" || !temSegredo()) return;
-    preencher();
+    if (m.tipo !== "atalho") return;
+    if (m.que === "conta" || m.que === "codigo") {
+      const campo = m.que === "conta" ? campoSoConta() : campoCodigo();
+      if (!campo) return;
+      umaVez(() => (m.que === "conta" ? preencherConta(campo) : preencherCodigo(campo)));
+    } else {
+      if (m.que === "palavra-passe" ? !senhas().length && !teclados().length : !temSegredo()) return;
+      preencher();
+    }
     responder(true);
   });
 

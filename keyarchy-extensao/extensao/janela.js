@@ -24,13 +24,15 @@ $("guardar").addEventListener("click", () => {
   api.runtime.sendMessage({ tipo: "guardar" });
   $("pergunta").hidden = true;
 });
-// Preencher pelo rato: o mesmo pedido que o Alt+Shift+P, ao separador aberto. Só os frames com um
-// campo de palavra-passe respondem.
-$("preencher").addEventListener("click", async () => {
-  const [aba] = await api.tabs.query({ active: true, currentWindow: true });
-  const r = aba && (await api.tabs.sendMessage(aba.id, { tipo: "atalho" }).catch(() => undefined));
-  $("sem-campo").hidden = Boolean(r);
-});
+// Preencher pelo rato, ao separador aberto: a conta, a palavra-passe (o mesmo pedido que o
+// Alt+Shift+P) ou o código. Só os frames com onde o pôr respondem.
+for (const [botao, que] of [["preencher-conta", "conta"], ["preencher", "palavra-passe"], ["preencher-codigo", "codigo"]]) {
+  $(botao).addEventListener("click", async () => {
+    const [aba] = await api.tabs.query({ active: true, currentWindow: true });
+    const r = aba && (await api.tabs.sendMessage(aba.id, { tipo: "atalho", que }).catch(() => undefined));
+    $("sem-campo").hidden = Boolean(r);
+  });
+}
 // O gesto de entrar aprendido neste site: o pedido vai pela página, porque é o browser que diz ao
 // fundo de que site vem.
 $("esquecer-botao").addEventListener("click", async () => {

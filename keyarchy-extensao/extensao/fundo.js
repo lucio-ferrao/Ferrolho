@@ -55,7 +55,8 @@ async function estado(texto, sinal) {
   await api.action.setBadgeText({ text: sinal });
 }
 
-async function preencher(site, url) {
+// Com `so: "conta"` (o botão da conta) o código do OTP não fica para a página seguinte.
+async function preencher(site, url, so) {
   await estado(`A pedir a palavra-passe de ${semEsquema(site)}: aprova no telemóvel…`, "…");
   const r = await nativo({ acao: "preencher", endereco: url });
   if (r.erro) {
@@ -63,7 +64,7 @@ async function preencher(site, url) {
     return { erro: r.erro };
   }
   await estado(`Preenchido em ${semEsquema(site)}${r.codigo ? ", com o código OTP" : ""}.`, "");
-  if (r.codigo) {
+  if (r.codigo && so !== "conta") {
     const { otps = {} } = await sessao.get("otps");
     otps[site] = { codigo: r.codigo, ate: Date.now() + PRAZO_OTP };
     await sessao.set({ otps });
@@ -173,7 +174,7 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
   const site = origem(sender.url);
   if (!site || !sender.tab) return;
   if (m.tipo === "preencher") {
-    preencher(site, sender.url).then(responder);
+    preencher(site, sender.url, m.so).then(responder);
     return true;
   }
   if (m.tipo === "codigo") {
