@@ -107,15 +107,17 @@ de um `bash -c '…'`. No `ferrolho correr`, o pedido diz «Usar o token de <sit
 ### Palavras-passe
 
 `ferrolho-extensao/instalar.sh [pastas de dados do browser]` regista o programa nativo, e a
-extensão carrega-se a partir de `ferrolho-extensao/extensao`. Alt+Shift+P, ou o botão «Palavra-passe»
+extensão carrega-se a partir de `ferrolho-extensao/extensao`. Alt+Shift+P, ou o botão «Entrar»
 da janela da extensão, pede a palavra-passe do site, que é o browser que diz; o telemóvel escolhe a conta e
 aprova, e a extensão preenche. Se já se entrou à mão nesse site, repete o gesto dessa vez (o mesmo
 botão, ou o Enter, guardado no serviço com a palavra-passe), para ela ficar o menos tempo possível
 na página; se 5 s depois ela continuar no campo, apaga-a e esquece o gesto, e a entrada manual
 seguinte ensina-o de novo. Os teclados virtuais numéricos dos bancos (dez botões com um algarismo
 cada, baralhados) também contam: o PIN é a sequência dos algarismos em que se carregou, e
-preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe nova, a janela da
-extensão pergunta se se guarda, e depois o telemóvel aprova. `ferrolho importar <ficheiro.csv>`
+preenche-se carregando nos botões pelo algarismo. Ao submeter uma palavra-passe nova, o ícone da
+extensão mostra um 1 e a janela dela o botão «Guardar palavra-passe», e depois o telemóvel aprova.
+«Guardar conta» muda o nome de uma conta guardada do site para o que está escrito no campo da
+conta: o telemóvel escolhe qual (se houver várias) e aprova, e a palavra-passe e o OTP ficam. `ferrolho importar <ficheiro.csv>`
 importa exportações do Bitwarden, do Chrome e do Firefox.
 
 Uma palavra-passe pode ter OTP (TOTP): na app, na ficha dela, «Adicionar OTP» lê o QR que o site
@@ -128,7 +130,7 @@ de lá. A extensão põe o código no campo dele (`autocomplete="one-time-code"`
 com nome de código) nessa página ou na seguinte do site, até 30 s depois; numa página só com o
 campo do código, Alt+Shift+P pede só o código, sem a palavra-passe (com várias contas com OTP no
 site, a que se preencheu ou escreveu há pouco, ou então o telemóvel escolhe). Alt+Shift+C (botão
-«Conta») preenche só a conta, mesmo sem campo de palavra-passe, e Alt+Shift+O (botão «Código») só
+«Preencher conta») preenche só a conta, mesmo sem campo de palavra-passe, e Alt+Shift+O (botão «Preencher código») só
 o código, no campo com o cursor ou no que se reconhece. Num programa do
 terminal, `ferrolho otp --site <site> [--conta <conta>]` escreve só o código, depois de o telemóvel
 aprovar, para ir direto ao comando: `npm publish --otp "$(ferrolho otp --site https://www.npmjs.com)"`;

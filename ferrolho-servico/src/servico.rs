@@ -216,6 +216,13 @@ pub enum Operacao {
         utilizador: String,
         chave: String,
     },
+    /// Muda o nome da conta de uma palavra-passe do `site`: o telemóvel escolhe a conta e abre a
+    /// cópia dela, e o serviço cifra de novo a palavra-passe e o OTP, que têm a conta nos rótulos.
+    MudarConta {
+        site: String,
+        contas: Vec<ContaPalavraPasse>,
+        novo: String,
+    },
     ApagarPalavraPasse {
         /// O id da palavra-passe (o pedido já tem um `id`).
         palavra_passe: String,
@@ -268,6 +275,7 @@ impl Operacao {
 /// - `guardar-palavras-passe`: o resumo dos sites e das contas ([`resumo_entradas`]).
 /// - `preencher`: o site, a chave temporária de quem pede, o id da conta escolhida.
 /// - `apagar-palavra-passe`: o id da palavra-passe.
+/// - `mudar-conta`: o site, a conta nova, o id da conta escolhida.
 /// - `registar`: `rp_id`, id do utilizador, `client_data_hash`.
 /// - `registar-aparelho`: impressão, tipo (`pc` ou `telemovel`), nome.
 /// - `revogar-aparelho`: id do aparelho.
@@ -359,6 +367,12 @@ pub fn mensagem_aprovacao(id: &str, operacao: &Operacao, complemento: Option<&st
         Operacao::ApagarPalavraPasse { palavra_passe, .. } => {
             linhas.extend(["apagar-palavra-passe".into(), palavra_passe.clone()])
         }
+        Operacao::MudarConta { site, novo, .. } => linhas.extend([
+            "mudar-conta".into(),
+            site.clone(),
+            novo.clone(),
+            complemento.unwrap_or_default().to_string(),
+        ]),
         Operacao::GuardarOtp { palavra_passe, .. } => linhas.extend(["guardar-otp".into(), palavra_passe.clone()]),
         Operacao::VerOtp { palavra_passe, chave, .. } => {
             linhas.extend(["ver-otp".into(), palavra_passe.clone(), chave.clone()])
@@ -1460,6 +1474,7 @@ impl Servico {
             Operacao::GuardarPalavrasPasse { .. } => "guardar-palavras-passe",
             Operacao::Preencher { .. } => "preencher",
             Operacao::ApagarPalavraPasse { .. } => "apagar-palavra-passe",
+            Operacao::MudarConta { .. } => "mudar-conta",
             Operacao::GuardarOtp { .. } => "guardar-otp",
             Operacao::VerOtp { .. } => "ver-otp",
         };
@@ -1714,6 +1729,39 @@ impl Servico {
         Ok(mudadas)
     }
 
+    /// Pede para mudar o nome de uma conta do site de `endereco` (como no preenchimento, serve num
+    /// subdomínio) para `novo`: o telemóvel escolhe qual, entre as que não se chamam já assim.
+    pub async fn pedir_mudar_conta(&self, quem: &str, endereco: &str, novo: &str, prazo_ms: Option<u64>) -> Result<String, Erro> {
+        let site = origem_de(endereco)?;
+        if novo.is_empty() || novo.len() > 256 || !novo.chars().all(visivel) {
+            return Err(Erro::Invalido("conta vazia, longa demais ou com caracteres invisíveis".into()));
+        }
+        let mut i = self.interior.lock().await;
+        let quem_pede = i.aparelho(quem)?.id.clone();
+        let do_site: Vec<&PalavraPasseGuardada> = i.ficheiro.palavras_passe.iter().filter(|p| mesmo_site(&site, &p.site)).collect();
+        if do_site.is_empty() {
+            return Err(Erro::SemCredenciais);
+        }
+        let contas: Vec<ContaPalavraPasse> = do_site
+            .iter()
+            .filter(|p| p.utilizador != novo)
+            .map(|p| ContaPalavraPasse {
+                id: p.id.clone(),
+                site: p.site.clone(),
+                utilizador: p.utilizador.clone(),
+            })
+            .collect();
+        if contas.is_empty() {
+            return Err(Erro::Invalido(format!("a conta de {site} já é {novo}")));
+        }
+        let operacao = Operacao::MudarConta {
+            site,
+            contas,
+            novo: novo.to_string(),
+        };
+        Ok(self.novo_pedido(&mut i, quem_pede, operacao, prazo(prazo_ms)))
+    }
+
     pub async fn pedir_apagar_palavra_passe(&self, quem: &str, id: &str, prazo_ms: Option<u64>) -> Result<String, Erro> {
         let mut i = self.interior.lock().await;
         let origem = i.aparelho(quem)?.id.clone();
@@ -1957,7 +2005,7 @@ impl Servico {
                     .ok_or_else(|| Erro::Proibido("este telemóvel não tem cópia desta passkey".into()))?;
                 (Alvo::Passkey(escolhida.to_string()), copia.clone())
             }
-            Operacao::Preencher { contas, .. } => {
+            Operacao::Preencher { contas, .. } | Operacao::MudarConta { contas, .. } => {
                 let escolhida = id_credencial
                     .filter(|c| contas.iter().any(|x| x.id == *c))
                     .ok_or_else(|| Erro::Invalido("conta fora do pedido".into()))?;
@@ -2056,7 +2104,7 @@ impl Servico {
                 let conta = id_credencial.ok_or_else(|| Erro::Invalido("falta a conta".into()))?;
                 abrir_x(Alvo::Passkey(conta.to_string())).map(Abertura::Passkey)
             }
-            Operacao::Preencher { .. } => {
+            Operacao::Preencher { .. } | Operacao::MudarConta { .. } => {
                 let conta = id_credencial.ok_or_else(|| Erro::Invalido("falta a conta".into()))?;
                 abrir_x(Alvo::PalavraPasse(conta.to_string())).map(Abertura::PalavraPasse)
             }
@@ -2330,6 +2378,43 @@ impl Servico {
                 }
                 self.gravar(i, f)?;
                 Ok(json!({ "guardadas": entradas.len() }))
+            }
+            (Operacao::MudarConta { contas, novo, .. }, Abertura::PalavraPasse(x)) => {
+                let escolhida = id_credencial
+                    .filter(|c| contas.iter().any(|x| x.id == *c))
+                    .ok_or_else(|| Erro::Invalido("conta fora do pedido".into()))?;
+                let mut f = i.ficheiro.clone();
+                let n = f
+                    .palavras_passe
+                    .iter()
+                    .position(|p| p.id == escolhida)
+                    .ok_or_else(|| Erro::NaoEncontrado("a palavra-passe já não existe".into()))?;
+                let site = f.palavras_passe[n].site.clone();
+                if f.palavras_passe.iter().any(|q| q.id != escolhida && q.site == site && q.utilizador == *novo) {
+                    return Err(Erro::Invalido(format!("já há uma conta {novo} em {site}")));
+                }
+                let p = &mut f.palavras_passe[n];
+                let copia = p
+                    .copias
+                    .iter()
+                    .find(|c| c.destino == *destino)
+                    .ok_or_else(|| Erro::Proibido("sem cópia desta palavra-passe".into()))?;
+                let k = abrir(copia, &rotulo_copia_palavra_passe(p, destino), &x)
+                    .map_err(|_| Erro::Proibido("a resposta não abre a cópia da palavra-passe".into()))?;
+                let segredo = decifrar_palavra_passe(p, &k)?;
+                let otp = match &p.otp {
+                    Some(cifrado) => Some(cripto::decifrar(&k, &de_b64(cifrado)?, rotulo_otp(p).as_bytes())?),
+                    None => None,
+                };
+                // A conta está nos rótulos: chave nova, cópias novas e o OTP cifrado com ela.
+                p.utilizador = novo.clone();
+                let k = trancar_palavra_passe(p, &segredo, &i.ficheiro.aparelhos, &i.ficheiro.mestra)?;
+                if let Some(o) = otp {
+                    p.otp = Some(b64(&cripto::cifrar(&k, &o, rotulo_otp(p).as_bytes())));
+                }
+                p.alterada = agora();
+                self.gravar(i, f)?;
+                Ok(json!({}))
             }
             (Operacao::ApagarPalavraPasse { palavra_passe, .. }, Abertura::Nada) => {
                 i.palavra_passe(palavra_passe)?;

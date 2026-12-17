@@ -40,6 +40,7 @@ object Pedidos {
                 linhas += linhasContexto(p)
             }
             "apagar-palavra-passe" -> linhas += listOf("apagar-palavra-passe", p.getString("palavra_passe"))
+            "mudar-conta" -> linhas += listOf("mudar-conta", p.getString("site"), p.getString("novo"), complemento.orEmpty())
             "guardar-otp" -> linhas += listOf("guardar-otp", p.getString("palavra_passe"))
             "ver-otp" -> linhas += listOf("ver-otp", p.getString("palavra_passe"), p.getString("chave"))
             else -> error("tipo de pedido desconhecido")
@@ -85,7 +86,7 @@ object Pedidos {
                 c.getString("id_credencial") to (if (visivel != null) "$nome\n$visivel" else nome)
             }
             // A conta, e o site dela quando não é o mesmo do pedido (um subdomínio).
-            "preencher" -> lista.map { c ->
+            "preencher", "mudar-conta" -> lista.map { c ->
                 val outro = c.optString("site").takeIf { it != p.optString("site") }
                 c.getString("id") to (if (outro != null) "${contaPalavraPasse(c)}\n${site(outro)}" else contaPalavraPasse(c))
             }
@@ -118,6 +119,7 @@ object Pedidos {
         }
         "preencher" -> "${acaoPreencher(p)} ${site(p.optString("site"))}"
         "apagar-palavra-passe" -> "Apagar a palavra-passe de ${site(p.optString("site"))}"
+        "mudar-conta" -> "Mudar o nome da conta em ${site(p.optString("site"))}"
         "guardar-otp" -> "Guardar o código OTP de ${site(p.optString("site"))}"
         "ver-otp" -> "Ver o código OTP de ${site(p.optString("site"))}"
         else -> "Pedido pendente"
@@ -157,6 +159,7 @@ object Pedidos {
                 }
             }
             "apagar-palavra-passe", "guardar-otp", "ver-otp" -> "conta ${contaPalavraPasse(p)} · $pedido"
+            "mudar-conta" -> "para ${p.optString("novo")} · $pedido"
             else -> ""
         }
     }
@@ -251,6 +254,11 @@ object Pedidos {
                 Partes(acaoPreencher(p), site(p.optString("site")), uma?.let(::contaPalavraPasse), null, null)
             }
             "apagar-palavra-passe" -> Partes("Apagar a palavra-passe de", site(p.optString("site")), contaPalavraPasse(p), null, null)
+            "mudar-conta" -> {
+                val contas = p.optJSONArray("contas")
+                val uma = contas?.takeIf { it.length() == 1 }?.getJSONObject(0)
+                Partes("Mudar o nome da conta em", site(p.optString("site")), uma?.let(::contaPalavraPasse), null, null)
+            }
             "guardar-otp" -> Partes("Guardar o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             "ver-otp" -> Partes("Ver o código OTP de", site(p.optString("site")), contaPalavraPasse(p), null, null)
             else -> Partes("Pedido", p.optString("tipo"), null, null, null)

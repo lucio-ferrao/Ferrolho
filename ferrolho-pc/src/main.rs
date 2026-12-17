@@ -329,7 +329,7 @@ async fn historico(c: &tls::Cliente, passkey: Option<String>, aparelho: Option<S
                 Some(v) => format!("{} palavras-passe", v.len()),
                 None => String::new(),
             },
-            "preencher" => {
+            "preencher" | "mudar-conta" => {
                 let conta = o["contas"]
                     .as_array()
                     .into_iter()
@@ -337,7 +337,10 @@ async fn historico(c: &tls::Cliente, passkey: Option<String>, aparelho: Option<S
                     .find(|c| c["id"] == e["conta"])
                     .map(|c| texto(&c["utilizador"]))
                     .unwrap_or_else(|| "?".into());
-                format!("{} ({conta})", texto(&o["site"]))
+                match o["novo"].as_str() {
+                    Some(novo) => format!("{} ({conta} → {novo})", texto(&o["site"])),
+                    None => format!("{} ({conta})", texto(&o["site"])),
+                }
             }
             "apagar-palavra-passe" | "guardar-otp" | "ver-otp" => {
                 format!("{} ({})", texto(&o["site"]), texto(&o["utilizador"]))

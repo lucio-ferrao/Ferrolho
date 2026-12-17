@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ferrolho",
-  "version": "0.7",
+  "version": "0.8",
   "description": "Palavras-passe guardadas no Ferrolho: preenchidas e guardadas com aprovação no telemóvel.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqtC2MJJSqdlDpJCpfNCwbiW5h4oTlimMfBQoG8AikMnTYUSotclTUh4TD1InLWAJ7/oBujc4aAEWPw2zYB7hC19digRKTzdmJJEJX1qKkwD3C3BnUlqlcuycdAqvr896lrSwsV4SGZB4GKA93qLV209uGZPeXpeixRwho/13yvHAXpCPQ0Rb/zANYGncQoSBk7oWEOPhClMcORobaE6E2DlOC+qI3OQ3+k7QFTvFPYFu0y313qYbKAJb0wQFt0C+i3D1GqlMDDRXWDAV5oEO4PB3wAAXrglhZerDEswHDVObdZm2Dup94pN4g8uErfkdG+9z82z+V5mug4pHFNTTiQIDAQAB",
   "permissions": [
@@ -49,7 +49,7 @@
       "suggested_key": {
         "default": "Alt+Shift+P"
       },
-      "description": "Preencher a palavra-passe desta página"
+      "description": "Entrar nesta página"
     },
     "preencher-conta": {
       "suggested_key": {

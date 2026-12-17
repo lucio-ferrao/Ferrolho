@@ -187,14 +187,20 @@ class Aprovar : Activity() {
         conta = null
         val contas = Pedidos.contas(p)
         val escolher = contas != null && partes.conta == null
+        // Mudar o nome de uma conta: qual (escolhida, se houver várias) e o nome novo.
+        val mudar = p.optString("tipo") == "mudar-conta"
         if (escolher) {
-            linha("Com que conta?", 18f, cores.secundario, cima = 24)
+            linha(if (mudar) "Que conta?" else "Com que conta?", 18f, cores.secundario, cima = 24)
             escolherConta(p)
         } else if (partes.conta != null) {
-            linha("com a conta", 18f, cores.secundario, cima = 20)
+            linha(if (mudar) "a conta" else "com a conta", 18f, cores.secundario, cima = 20)
             linha(partes.conta, 28f, cores.texto)
             partes.nomeVisivel?.let { linha(it, 18f, cores.secundario) }
             conta = contas?.firstOrNull()?.first
+        }
+        if (mudar) {
+            linha("passa a chamar-se", 18f, cores.secundario, cima = 20)
+            linha(p.optString("novo"), 28f, cores.texto)
         }
         Pedidos.contexto(p)?.let {
             val comando = p.optString("tipo") == "preencher"

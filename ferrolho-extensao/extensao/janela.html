@@ -10,37 +10,29 @@
   }
   body { margin: 0; padding: 16px; width: 300px; background: var(--fundo); color: var(--texto); font: 14px/1.4 system-ui, sans-serif; }
   p { margin: 0 0 12px; }
-  .site { font-size: 17px; font-weight: 600; word-break: break-all; }
   .secundario { color: var(--secundario); }
-  .botoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
   button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--linha); background: transparent; color: var(--texto); cursor: pointer; }
   button.principal { background: var(--botao); color: var(--botao-texto); border-color: var(--botao); }
   h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 16px; font-weight: 600; }
   h1 img { width: 24px; height: 24px; border-radius: 4px; }
-  [hidden] { display: none !important; }
+  .grelha { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+  .grelha .largo { grid-column: 1 / -1; }
+  #pendente { margin-top: -4px; }
+    [hidden] { display: none !important; }
 </style>
 </head>
 <body>
   <h1><img src="icones/48.png" alt="">Ferrolho</h1>
-  <div id="pergunta" hidden>
-    <p>Guardar a palavra-passe de</p>
-    <p class="site" id="site"></p>
-    <p class="secundario" id="conta"></p>
-    <p class="secundario">Depois, aprova no telemóvel.</p>
-    <div class="botoes">
-      <button id="agora-nao">Agora não</button>
-      <button id="guardar" class="principal">Guardar</button>
-    </div>
+  <p id="ultimo" hidden></p>
+  <div class="grelha">
+    <button id="entrar" class="principal largo">Entrar</button>
+    <button id="preencher-conta">Preencher conta</button>
+    <button id="preencher-codigo">Preencher código</button>
+    <button id="guardar-conta" class="largo">Guardar conta</button>
+    <button id="guardar" class="largo" hidden>Guardar palavra-passe</button>
   </div>
-  <div id="estado" hidden>
-    <p id="ultimo"></p>
-    <div class="botoes">
-      <button id="preencher-conta" class="principal">Conta</button>
-      <button id="preencher" class="principal">Palavra-passe</button>
-      <button id="preencher-codigo" class="principal">Código</button>
-    </div>
-    <p class="secundario" id="sem-campo" hidden>Não encontrei o campo: põe o cursor nele e carrega outra vez.</p>
-  </div>
+  <p class="secundario" id="pendente" hidden></p>
+  <p class="secundario" id="sem-campo" hidden>Não encontrei o campo: põe o cursor nele e carrega outra vez.</p>
   <script src="janela.js"></script>
 </body>
 </html>

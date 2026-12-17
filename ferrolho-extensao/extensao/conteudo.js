@@ -1,13 +1,15 @@
-// O lado da página, em cada frame: preenche a palavra-passe quando se pede (Alt+Shift+P, na página
-// ou pelo atalho do browser), só a conta (Alt+Shift+C) ou só o código (Alt+Shift+O), e repara nas que se submetem, para o fundo as oferecer para guardar.
+// O lado da página, em cada frame: entra quando se pede (Alt+Shift+P, na página ou pelo atalho do
+// browser, ou o botão «Entrar» da janelinha), preenche só a conta (Alt+Shift+C) ou só o código
+// (Alt+Shift+O), guarda como nome da conta o que está no campo dela («Guardar conta», aprovado no
+// telemóvel), e repara nas palavras-passe que se submetem, para o fundo as oferecer para guardar.
 // Depois de preencher, entra como se entrou da última vez à mão neste site: carrega no mesmo botão,
 // ou faz o que o Enter faz. Sem gesto aprendido, ou sem um botão igual, só preenche, e o cursor
 // fica na palavra-passe. O segredo pode estar num campo de palavra-passe ou num teclado virtual
 // numérico (o PIN dos bancos), que se lê e preenche pelos algarismos dos botões. Se a entrada tiver
 // OTP, o código vem com a palavra-passe e vai para o campo do código: o desta página, ou o da página
 // seguinte do site, até 30 s depois. Numa página só com o campo do código, Alt+Shift+P pede só o
-// código, sem a palavra-passe. Os da conta e do código, e os botões iguais da janelinha, preenchem o
-// campo com o cursor ou o que reconhecem.
+// código, sem a palavra-passe, e numa só com o campo da conta, só a conta. Os da conta e do código
+// preenchem o campo com o cursor ou o que reconhecem.
 // O site de cada pedido é o que o browser diz ao fundo (sender.url), nunca o que a página afirma.
 (() => {
   // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
@@ -331,16 +333,23 @@
     true,
   );
 
-  // Conta, palavra-passe ou código; sem `que`, o Alt+Shift+P. Devolve se havia onde preencher.
+  // Só a conta, só o código, guardar a conta escrita ou, sem `que`, entrar com tudo o que se sabe:
+  // o segredo (e o código e o gesto) onde o houver, senão a conta. Devolve se havia onde o fazer.
   function pedir(que) {
-    if (que === "conta" || que === "codigo") {
-      const campo = que === "conta" ? campoSoConta() : campoCodigo();
-      if (!campo) return false;
-      umaVez(() => (que === "conta" ? preencherConta(campo) : preencherCodigo(campo)));
+    if (que === "guardar-conta") {
+      const campo = campoSoConta();
+      const novo = campo && campo.value.trim();
+      if (!novo) return false;
+      api.runtime.sendMessage({ tipo: "mudar-conta", novo });
       return true;
     }
-    if (que === "palavra-passe" ? !senhas().length && !teclados().length : !temSegredo()) return false;
-    preencher();
+    if (!que && temSegredo()) {
+      preencher();
+      return true;
+    }
+    const campo = que === "codigo" ? campoCodigo() : campoSoConta();
+    if (!campo) return false;
+    umaVez(() => (que === "codigo" ? preencherCodigo(campo) : preencherConta(campo)));
     return true;
   }
 
@@ -350,7 +359,7 @@
   });
 
   // Ao submeter: a palavra-passe escrita (num registo ou numa mudança, a nova) vai ao fundo, que
-  // pergunta se se guarda; sem palavra-passe, é o primeiro passo de uma entrada em dois, e vai a
+  // a mostra para se guardar; sem palavra-passe, é o primeiro passo de uma entrada em dois, e vai a
   // conta. Com ela vai o gesto que a submeteu, se foi a pessoa (isTrusted): é o que se aprende para
   // repetir; os cliques da própria extensão nunca o são.
   let enviada = null;

@@ -116,6 +116,13 @@ object Historico {
                 val site = Pedidos.site(op.optString("site"))
                 "Palavra-passe" to (if (conta != null) "$site · ${Pedidos.contaPalavraPasse(conta)}" else site)
             }
+            "mudar-conta" -> {
+                val contas = op.optJSONArray("contas") ?: JSONArray()
+                val conta = (0 until contas.length()).map { contas.getJSONObject(it) }
+                    .find { it.campo("id") == e.campo("conta") }
+                val antiga = conta?.let(Pedidos::contaPalavraPasse) ?: "?"
+                "Conta mudada" to "${Pedidos.site(op.optString("site"))} · $antiga → ${op.optString("novo")}"
+            }
             "apagar-palavra-passe" -> "Apagar a palavra-passe" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"
             "guardar-otp" -> "Código OTP guardado" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"
             "ver-otp" -> "Código OTP visto" to "${Pedidos.site(op.optString("site"))} · ${Pedidos.contaPalavraPasse(op)}"

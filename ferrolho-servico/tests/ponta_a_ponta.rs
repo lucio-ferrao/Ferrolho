@@ -256,6 +256,12 @@ impl Telemovel {
                 l.extend(p["contexto"].as_array().into_iter().flatten().map(s));
             }
             "apagar-palavra-passe" => l.extend(["apagar-palavra-passe".into(), s(&p["palavra_passe"])]),
+            "mudar-conta" => l.extend([
+                "mudar-conta".into(),
+                s(&p["site"]),
+                s(&p["novo"]),
+                complemento.unwrap().to_string(),
+            ]),
             "guardar-otp" => l.extend(["guardar-otp".into(), s(&p["palavra_passe"])]),
             "ver-otp" => l.extend(["ver-otp".into(), s(&p["palavra_passe"]), s(&p["chave"])]),
             t => panic!("tipo {t}"),
@@ -1229,6 +1235,65 @@ async fn palavras_passe() {
         .await
         .unwrap();
     assert_eq!(codigo, 404);
+}
+
+#[tokio::test]
+async fn mudar_conta() {
+    let (_dir, l, pc, tel, _) = montar("mudar-conta").await;
+    let c = pc.cliente(&l);
+    let tc = tel.aparelho.cliente(&l);
+    let entradas = json!({ "entradas": [
+        { "endereco": "https://github.com", "utilizador": "ana", "segredo": "da ana" },
+        { "endereco": "https://github.com", "utilizador": "bea", "segredo": "da bea" },
+    ]});
+    let r = pedir_ok(&c, "POST", "/pedidos/guardar-palavras-passe", Some(entradas)).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    let id_ana = lista.as_array().unwrap().iter().find(|p| p["utilizador"] == "ana").unwrap()["id"].clone();
+    let uri = "otpauth://totp/GitHub:ana?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub";
+    let r = pedir_ok(&tc, "POST", "/pedidos/guardar-otp", Some(json!({ "palavra_passe": id_ana, "otp": uri }))).await;
+    let (codigo, a) = tel.aprovar(&l, r["pedido"].as_str().unwrap()).await;
+    assert_eq!(codigo, 200, "{a}");
+
+    // Sem contas no site, sem conta nova ou com caracteres invisíveis: recusado logo.
+    for (endereco, novo, esperado) in [
+        ("https://exemplo.pt", "x", 404),
+        ("https://github.com", "", 400),
+        ("https://github.com", "a\u{200b}b", 400),
+    ] {
+        let (codigo, r) = c.pedir("POST", "/pedidos/mudar-conta", Some(json!({ "endereco": endereco, "novo": novo }))).await.unwrap();
+        assert_eq!(codigo, esperado, "{endereco} {novo}: {r}");
+    }
+
+    // O telemóvel escolhe entre as contas do site (num subdomínio também) e abre a cópia da
+    // escolhida; a palavra-passe e o OTP passam para a conta nova, cifrados de novo.
+    let r = pedir_ok(&c, "POST", "/pedidos/mudar-conta", Some(json!({ "endereco": "https://gist.github.com/x", "novo": "ana.silva" }))).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    let p = pedir_ok(&tc, "GET", &format!("/pedidos/{id}"), None).await;
+    assert_eq!((p["tipo"].as_str(), p["site"].as_str(), p["novo"].as_str()), (Some("mudar-conta"), Some("https://gist.github.com"), Some("ana.silva")));
+    assert_eq!(p["contas"].as_array().unwrap().len(), 2);
+    assert_eq!(p["contas"][0]["utilizador"], "ana");
+    let (codigo, a) = tel.aprovar(&l, &id).await;
+    assert_eq!(codigo, 200, "{a}");
+    assert_eq!(resultado(&c, &id).await["situacao"], "aprovado");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    let mudada = lista.as_array().unwrap().iter().find(|p| p["id"] == id_ana).unwrap();
+    assert_eq!((mudada["utilizador"].as_str(), mudada["otp"].as_bool()), (Some("ana.silva"), Some(true)));
+    let (segredo, r) = preencher(&l, &pc, &tel, "https://github.com").await;
+    assert_eq!((segredo.as_str(), r["utilizador"].as_str()), ("da ana", Some("ana.silva")));
+    assert!(!r["codigo"].is_null(), "o OTP perdeu-se: {r}");
+
+    // Para o nome de outra conta do site: o telemóvel escolhe a primeira que ainda não se chama
+    // assim, e a aprovação falha sem mudar nada.
+    let r = pedir_ok(&c, "POST", "/pedidos/mudar-conta", Some(json!({ "endereco": "https://github.com", "novo": "bea" }))).await;
+    let id = r["pedido"].as_str().unwrap().to_string();
+    tel.aprovar(&l, &id).await;
+    assert_ne!(resultado(&c, &id).await["situacao"], "aprovado");
+    let lista = pedir_ok(&tc, "GET", "/palavras-passe", None).await;
+    let mut contas: Vec<&str> = lista.as_array().unwrap().iter().map(|p| p["utilizador"].as_str().unwrap()).collect();
+    contas.sort();
+    assert_eq!(contas, ["ana.silva", "bea"]);
 }
 
 #[tokio::test]

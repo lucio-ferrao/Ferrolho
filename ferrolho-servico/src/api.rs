@@ -23,6 +23,7 @@
 //! | `POST /pedidos/guardar-palavras-passe` | registados | `{entradas: [{endereco, utilizador, segredo}], prazo_ms?}` |
 //! | `POST /pedidos/preencher` | registados | `{endereco, chave, alvo?, contexto?, prazo_ms?}`: a palavra-passe do site, selada para `chave` |
 //! | `POST /pedidos/apagar-palavra-passe` | registados | `{id, prazo_ms?}` |
+//! | `POST /pedidos/mudar-conta` | registados | `{endereco, novo, prazo_ms?}`: muda o nome de uma conta do site (o telemóvel escolhe qual) |
 //! | `POST /pedidos/guardar-otp` | registados | `{palavra_passe, otp, prazo_ms?}`: junta um OTP (`otpauth://` ou chave base32) a uma palavra-passe |
 //! | `POST /pedidos/ver-otp` | registados | `{palavra_passe, chave, prazo_ms?}`, ou `{endereco, conta?, chave, prazo_ms?}` (a do site com OTP; várias → 409 `varias-contas`): o código do OTP deste período e o do seguinte, sem a palavra-passe, selados para `chave` |
 //! | `POST /palavras-passe/gesto` | registados | `{endereco, utilizador?, gesto?}`: o gesto de entrar das palavras-passe do site (sem aprovação: não é segredo) |
@@ -119,6 +120,7 @@ pub fn rotas(servico: Arc<Servico>) -> Router {
         .route("/pedidos/guardar-palavras-passe", post(guardar_palavras_passe))
         .route("/pedidos/preencher", post(preencher))
         .route("/pedidos/apagar-palavra-passe", post(apagar_palavra_passe))
+        .route("/pedidos/mudar-conta", post(mudar_conta))
         .route("/pedidos/guardar-otp", post(guardar_otp))
         .route("/pedidos/ver-otp", post(ver_otp))
         .route("/palavras-passe/gesto", post(mudar_gesto))
@@ -412,6 +414,18 @@ async fn ver_otp(State(s): S, Extension(c): C, Json(r): Json<VerOtp>) -> Resulta
         }
         _ => return Err(Erro::Invalido("diz a palavra-passe ou o endereço".into())),
     };
+    ok(json!({ "pedido": id }))
+}
+
+#[derive(Deserialize)]
+struct MudarConta {
+    endereco: String,
+    novo: String,
+    prazo_ms: Option<u64>,
+}
+
+async fn mudar_conta(State(s): S, Extension(c): C, Json(r): Json<MudarConta>) -> Resultado {
+    let id = s.pedir_mudar_conta(&quem(&c), &r.endereco, &r.novo, r.prazo_ms).await?;
     ok(json!({ "pedido": id }))
 }
 

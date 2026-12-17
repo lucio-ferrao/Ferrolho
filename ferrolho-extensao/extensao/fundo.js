@@ -1,7 +1,8 @@
 // O fundo da extensão (service worker no Chrome, script de eventos no Firefox): fala com o
 // programa nativo (org.ferrao.passarchy, que é o `ferrolho`), guarda em memória de sessão (nunca
-// no disco) a palavra-passe submetida até se decidir na janelinha, e abre-a para perguntar. A
-// memória de sessão não é legível pelas páginas. O gesto de entrar (o botão em que se carregou à
+// no disco) a palavra-passe submetida até se guardar pelo botão da janelinha (o 1 no ícone diz que
+// a há), e muda o nome de uma conta guardada, aprovado no telemóvel. A memória de sessão não é
+// legível pelas páginas. O gesto de entrar (o botão em que se carregou à
 // mão, ou o Enter) fica no serviço, com a palavra-passe: aprende-se e esquece-se sem aprovação.
 // O código do OTP que vem com a palavra-passe fica aqui 30 s, para a página seguinte do site; na
 // página só do código, pede-se só o código.
@@ -9,7 +10,7 @@
 // O Chrome dá `chrome`, o Firefox dá `browser`; os dois com promessas.
 const api = globalThis.browser ?? globalThis.chrome;
 const NATIVO = "org.ferrao.passarchy";
-// O tempo da pergunta de guardar, e o da conta de um primeiro passo e da palavra-passe preenchida.
+// O tempo do botão de guardar a palavra-passe submetida, e o da conta de um primeiro passo e da palavra-passe preenchida.
 const PRAZO = 5 * 60 * 1000;
 const LEMBRAR = 10 * 60 * 1000;
 const PRAZO_OTP = 30 * 1000;
@@ -49,7 +50,7 @@ function explicar(erro) {
   );
 }
 
-/** O que a janelinha mostra quando não há pergunta, e o sinal no ícone. */
+/** O que a janelinha mostra por último, e o sinal no ícone. */
 async function estado(texto, sinal) {
   await sessao.set({ ultimo: texto });
   await api.action.setBadgeText({ text: sinal });
@@ -118,7 +119,7 @@ async function falhou(site) {
   await estado(`Não entrou em ${semEsquema(site)}: a palavra-passe saiu do campo, e da próxima vez só se preenche.`, "");
 }
 
-async function submetida(site, m, tab) {
+async function submetida(site, m) {
   const { preenchidas = {}, contas = {} } = await sessao.get(["preenchidas", "contas"]);
   const vista = contas[site] && Date.now() - contas[site].quando < LEMBRAR ? contas[site].valor : "";
   const utilizador = m.utilizador || vista;
@@ -132,8 +133,13 @@ async function submetida(site, m, tab) {
   });
   await api.action.setBadgeText({ text: "1" });
   api.alarms.create("esquecer", { when: Date.now() + PRAZO });
-  // Se o Chrome não a deixar abrir sozinha, fica o 1 no ícone.
-  api.action.openPopup({ windowId: tab.windowId }).catch(() => {});
+}
+
+// O nome da conta: o telemóvel escolhe qual das do site muda (se houver várias) e aprova.
+async function mudarConta(site, url, novo) {
+  await estado(`A mudar uma conta de ${semEsquema(site)} para ${novo}: aprova no telemóvel…`, "…");
+  const r = await nativo({ acao: "mudar-conta", endereco: url, novo });
+  await estado(r.erro ? `Conta não mudada: ${explicar(r.erro)}.` : `Conta de ${semEsquema(site)} mudada para ${novo}.`, r.erro ? "!" : "");
 }
 
 async function contaVista(site, utilizador) {
@@ -168,7 +174,6 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
   // A janelinha da própria extensão.
   if (sender.url && sender.url.startsWith(api.runtime.getURL(""))) {
     if (m.tipo === "guardar") guardar();
-    if (m.tipo === "esquecer") esquecer();
     return;
   }
   const site = origem(sender.url);
@@ -186,7 +191,8 @@ api.runtime.onMessage.addListener((m, sender, responder) => {
     return true;
   }
   if (m.tipo === "otp-usado") otpUsado(site);
-  if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m, sender.tab);
+  if (m.tipo === "submetida" && m.palavra_passe) submetida(site, m);
+  if (m.tipo === "mudar-conta" && m.novo) mudarConta(site, sender.url, m.novo);
   if (m.tipo === "falhou") falhou(site);
   if (m.tipo === "conta" && m.utilizador) contaVista(site, m.utilizador);
 });

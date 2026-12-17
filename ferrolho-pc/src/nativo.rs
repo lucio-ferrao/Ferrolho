@@ -10,6 +10,8 @@
 //! - `{"acao":"otp","endereco","conta"?}`: pede ao serviço só o código do OTP do site (sem a
 //!   palavra-passe) e devolve `{codigo, ate}`, com `ate` em milissegundos.
 //! - `{"acao":"guardar","endereco","utilizador","palavra_passe","gesto"?}`: pede para a guardar.
+//! - `{"acao":"mudar-conta","endereco","novo"}`: pede para mudar o nome de uma conta do site para
+//!   `novo`; o telemóvel escolhe qual.
 //! - `{"acao":"gesto","endereco","utilizador"?,"gesto"?}`: muda (ou, sem gesto, esquece) o gesto
 //!   de entrar das palavras-passe do site e da conta, sem aprovação; devolve `{mudadas}`.
 //!
@@ -65,6 +67,7 @@ pub async fn servir(cliente: tls::Cliente) -> io::Result<()> {
             Some("preencher") => preencher(&cliente, &m).await,
             Some("otp") => otp(&cliente, &m).await,
             Some("guardar") => guardar(&cliente, &m).await,
+            Some("mudar-conta") => mudar_conta(&cliente, &m).await,
             Some("gesto") => gesto(&cliente, &m).await,
             _ => Err("ação desconhecida".to_string()),
         };
@@ -160,6 +163,13 @@ async fn guardar(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
         "gesto": m["gesto"],
     });
     let id = criar(c, "/pedidos/guardar-palavras-passe", json!({ "entradas": [entrada], "prazo_ms": 120_000 })).await?;
+    esperar(c, &id).await?;
+    Ok(json!({}))
+}
+
+async fn mudar_conta(c: &tls::Cliente, m: &Value) -> Result<Value, String> {
+    let corpo = json!({ "endereco": m["endereco"], "novo": m["novo"], "prazo_ms": 120_000 });
+    let id = criar(c, "/pedidos/mudar-conta", corpo).await?;
     esperar(c, &id).await?;
     Ok(json!({}))
 }
