@@ -1,15 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- O ícone da app (escudo com impressão digital) para a barra de estado: o mesmo desenho, reduzido, com traço mais grosso. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2"
-        android:pathData="M8,12m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M12,11h9v2h-9zM17,13h2v3h-2z" />
+    <group android:scaleX="0.36" android:scaleY="0.36" android:translateX="-7.44" android:translateY="-7.44">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineJoin="round"
+            android:pathData="M54,24L78,33V52C78,68 67,78 54,84C41,78 30,68 30,52V33Z" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M51.50,57.00V52.00A2.50,2.50 0 0 1 56.50,52.00V61.00M46.00,64.00V52.00A8.00,8.00 0 0 1 62.00,52.00V58.00M40.50,55.00V52.00A13.50,13.50 0 0 1 67.50,52.00V62.00" />
+    </group>
 </vector>
