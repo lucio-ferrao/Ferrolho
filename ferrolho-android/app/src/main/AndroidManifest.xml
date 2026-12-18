@@ -10,7 +10,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/icone"
+        android:icon="@mipmap/icone"
         android:label="Ferrolho"
         android:theme="@style/Tema">
 
@@ -53,7 +53,7 @@
         <service
             android:name=".Fornecedor"
             android:exported="true"
-            android:icon="@drawable/icone"
+            android:icon="@mipmap/icone"
             android:label="Ferrolho"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
             <intent-filter>
