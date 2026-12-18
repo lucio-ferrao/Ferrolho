@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Um escudo com a coroa "^^^" do Lume, em traço de uma só cor e sem fundo: é a frente do ícone adaptativo e também a
-     sua versão monocromática (os ícones temáticos do Android pintam-na). -->
+<!-- Um escudo com uma impressão digital (a aprovação com o dedo no telemóvel), em traço de uma só cor e sem fundo: é a
+     frente do ícone adaptativo e também a sua versão monocromática (os ícones temáticos do Android pintam-na). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -15,8 +15,8 @@
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4"
+        android:strokeWidth="3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M39.04,62.00L43.44,53.64L47.84,62.00M49.60,62.00L54.00,49.68L58.40,62.00M60.16,62.00L64.56,53.64L68.96,62.00" />
+        android:pathData="M51.50,57.00V52.00A2.50,2.50 0 0 1 56.50,52.00V61.00M46.00,64.00V52.00A8.00,8.00 0 0 1 62.00,52.00V58.00M40.50,55.00V52.00A13.50,13.50 0 0 1 67.50,52.00V62.00" />
 </vector>
