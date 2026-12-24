@@ -73,11 +73,25 @@
     return null;
   }
 
-  // O que o browser faz com o Enter num formulário: carrega no primeiro botão de submissão, ou, sem
-  // ele, submete o formulário.
-  function enterEm(form) {
+  // O que o browser faz com o Enter num campo: a tecla chega primeiro à página (há páginas que entram
+  // por ela, como a do Yeastar, num <body onkeydown>) e, se ela não a cancelar, carrega no primeiro
+  // botão de submissão ou, sem ele, submete o formulário, mas só se tiver um único campo de texto.
+  const BLOQUEIAM = /^(text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/;
+  function enterEm(form, campo) {
     const b = form.querySelector('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]');
-    return b ? () => b.click() : () => form.requestSubmit();
+    return () => {
+      const tecla = (tipo) => {
+        const e = new KeyboardEvent(tipo, { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+        for (const k of ["keyCode", "which"]) Object.defineProperty(e, k, { value: 13 });
+        return campo.dispatchEvent(e);
+      };
+      if (!tecla("keydown")) return;
+      tecla("keypress");
+      tecla("keyup");
+      if (b) b.click();
+      else if ([...form.elements].filter((i) => i instanceof HTMLInputElement && BLOQUEIAM.test(i.type)).length === 1)
+        form.requestSubmit();
+    };
   }
 
   // O travão da entrada automática: um formulário GET com palavra-passe que nenhum tratador do site
@@ -114,6 +128,7 @@
     return {
       raiz: senha.form || document,
       form: senha.form,
+      campo: senha,
       ficou: () => senha.isConnected && senha.value === valor,
       aVista: () => senha.isConnected && visivel(senha) && senha.value === valor,
       apagar: () => escrever(senha, ""),
@@ -149,7 +164,7 @@
       }
       if (b && !b.disabled) carregar = () => b.click();
     } else if (gesto.enter && alvo.form) {
-      carregar = enterEm(alvo.form);
+      carregar = enterEm(alvo.form, alvo.campo);
     }
     if (!carregar) return;
     travarAte = Date.now() + 2000;
