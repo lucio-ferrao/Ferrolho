@@ -1625,7 +1625,8 @@ impl Servico {
             if segredo.0.is_empty() || segredo.0.len() > 4096 {
                 return Err(Erro::Invalido(format!("palavra-passe vazia ou longa demais em {site}")));
             }
-            if gesto.as_ref().is_some_and(|g| !g.valido()) {
+            if let Some(g) = gesto.as_ref().filter(|g| !g.valido()) {
+                self.registos.escrever(format!("gesto de entrar inválido em {site}: {}", json!(g)));
                 return Err(Erro::Invalido(format!("gesto de entrar inválido em {site}")));
             }
             let e = EntradaPalavraPasse { site, utilizador, gesto, perde_otp: false };
@@ -1704,7 +1705,8 @@ impl Servico {
         gesto: Option<Gesto>,
     ) -> Result<usize, Erro> {
         let site = origem_de(endereco)?;
-        if gesto.as_ref().is_some_and(|g| !g.valido()) {
+        if let Some(g) = gesto.as_ref().filter(|g| !g.valido()) {
+            self.registos.escrever(format!("gesto de entrar inválido em {site}: {}", json!(g)));
             return Err(Erro::Invalido("gesto de entrar inválido".into()));
         }
         let mut i = self.interior.lock().await;
