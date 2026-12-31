@@ -492,6 +492,7 @@ class Principal : Activity() {
         coluna.fila().apply {
             setPadding(0, dp(24), 0, 0)
             botao("Aparelhos") { irPara(Vista.Aparelhos) }
+            botao("Histórico") { verHistorico("todos os pedidos") { it } }
             botao("Avançado") { irPara(Vista.Avancado) }
         }
     }
